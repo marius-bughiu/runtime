@@ -40,14 +40,16 @@ jobs:
           cmp "$built" "$host/shared/Microsoft.NETCore.App/$version/$library"
           ./dotnet.sh test src/libraries/System.Net.Security/tests/FunctionalTests/System.Net.Security.Tests.csproj \
             -c Release -f net8.0-unix "${props[@]}" "-p:NetCoreAppCurrentTestHostPath=$host/" \
-            --filter 'FullyQualifiedName~EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream' \
+            --filter 'FullyQualifiedName~TransportContextTest.EndpointBinding_' \
             --logger 'trx;LogFileName=regression.trx' --results-directory "$RUNNER_TEMP/results"
           python3 - "$RUNNER_TEMP/results/regression.trx" <<'PYTHON'
           import sys
           import xml.etree.ElementTree as ET
           results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
-          assert len(results) == 1, [r.attrib for r in results]
-          assert "EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream" in results[0].get("testName")
-          assert results[0].get("outcome") == "Passed", results[0].attrib
-          print("Verified", results[0].get("testName"))
+          expected = {"EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream", "EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal"}
+          assert {r.get("testName").rsplit(".", 1)[-1] for r in results} == expected
+          assert len(results) == len(expected)
+          for result in results:
+              assert result.get("outcome") == "Passed", result.attrib
+              print("Verified", result.get("testName"))
           PYTHON

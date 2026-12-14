@@ -5,12 +5,16 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Security.Authentication.ExtendedProtection;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
 
 namespace System.Net.Security.Tests
 {
+    using Configuration = System.Net.Test.Common.Configuration;
+
     public class TransportContextTest
     {
         [Fact]
@@ -50,17 +54,47 @@ namespace System.Net.Security.Tests
 
                 Assert.Equal(ReadEndpointBinding(client), ReadEndpointBinding(server));
             }
+        }
 
-            static byte[] ReadEndpointBinding(SslStream stream)
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        public async Task EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal()
+        {
+            using X509Certificate2 serverCertificate = Configuration.Certificates.GetServerCertificate();
+            using X509Certificate2 clientCertificate = Configuration.Certificates.GetClientCertificate();
+            Assert.NotEqual(serverCertificate.Thumbprint, clientCertificate.Thumbprint);
+            Assert.Equal("1.2.840.113549.1.1.11", serverCertificate.SignatureAlgorithm.Value); // sha256WithRSAEncryption
+            byte[] expected = serverCertificate.GetCertHash(HashAlgorithmName.SHA256);
+
+            (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
+            using (clientStream)
+            using (serverStream)
+            using (var client = new SslStream(clientStream, false, (_, cert, _, _) => serverCertificate.Equals(cert)))
+            using (var server = new SslStream(serverStream, false, (_, cert, _, _) => clientCertificate.Equals(cert)))
             {
-                using ChannelBinding binding = stream.TransportContext.GetChannelBinding(ChannelBindingKind.Endpoint);
-                Assert.NotNull(binding);
-                Assert.False(binding.IsInvalid);
-                Assert.True(binding.Size > 0);
-                var data = new byte[binding.Size];
-                Marshal.Copy(binding.DangerousGetHandle(), data, 0, data.Length);
-                return data;
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync("localhost", new X509CertificateCollection { clientCertificate }, SslProtocols.None, false),
+                    server.AuthenticateAsServerAsync(serverCertificate, true, SslProtocols.None, false));
+                Assert.True(client.IsMutuallyAuthenticated);
+                Assert.True(server.IsMutuallyAuthenticated);
+
+                serverCertificate.Dispose();
+                byte[] clientBinding = ReadEndpointBinding(client);
+                byte[] serverBinding = ReadEndpointBinding(server);
+                Assert.Equal(clientBinding, serverBinding);
+                Assert.True(serverBinding.AsSpan().EndsWith(expected));
             }
+        }
+
+        private static byte[] ReadEndpointBinding(SslStream stream)
+        {
+            using ChannelBinding binding = stream.TransportContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+            Assert.NotNull(binding);
+            Assert.False(binding.IsInvalid);
+            Assert.True(binding.Size > 0);
+            var data = new byte[binding.Size];
+            Marshal.Copy(binding.DangerousGetHandle(), data, 0, data.Length);
+            return data;
         }
 
         private static void CheckTransportContext(TransportContext context)

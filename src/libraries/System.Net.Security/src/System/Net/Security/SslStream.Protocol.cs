@@ -75,7 +75,9 @@ namespace System.Net.Security
             if (_securityContext != null)
             {
                 bool isServer = IsServer;
-                X509Certificate2? serverCertificate = isServer ? _sslAuthenticationOptions.CertificateContext?.TargetCertificate : null;
+                ReadOnlyMemory<byte> encoded = _sslAuthenticationOptions.CertificateContext?.TargetCertificateData ?? default;
+                using X509Certificate2? serverCertificate = isServer && kind == ChannelBindingKind.Endpoint && !encoded.IsEmpty ?
+                    new X509Certificate2(encoded.Span) : null;
                 result = SslStreamPal.QueryContextChannelBinding(_securityContext, kind, isServer, serverCertificate);
             }
 
