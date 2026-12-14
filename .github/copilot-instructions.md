@@ -103,3 +103,5 @@ Fetch narrowly: `gh run view --log-failed` over `--log`, `--json`/`--jq` to proj
 ## Building & Testing
 
 **Before running any build or test command, use the `build-and-test` skill** — don't guess the commands. Under CCA, invoke it **before making any code changes**; a missing or incorrect baseline build costs 20-40 minutes to recover from.
+
+For the .NET 8 fork, apply the [Forever CLR servicing instructions](../AGENTS.md).

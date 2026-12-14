@@ -1,3 +1,15 @@
+# Forever CLR for .NET 8 · .NET runtime and libraries
+
+Forever CLR is an independent, open-source project that maintains .NET 8 after Microsoft's end of support by backporting applicable security fixes. The runtime repository builds the Linux x64 runtime archive and .NET runtime and reference packs. It also produces libraries such as `Forever.System.Formats.Cbor`.
+
+The servicing branch here is [`release/8.0`](https://github.com/marius-bughiu/runtime/tree/release/8.0). Each stable .NET `10.0.P` servicing release maps to one Forever CLR `8.0.(100 + P)` release after all applicable advisories are resolved. For example, `10.0.16` maps to `8.0.116`. The SDK keeps its own feature-band version. Public NuGet packages use the `Forever.` prefix and preserve upstream assembly names. [Version policy](https://github.com/marius-bughiu/dotnet#release-versions)
+
+[Download Forever CLR releases](https://github.com/marius-bughiu/dotnet/releases) · [Track this component’s advisories](https://github.com/marius-bughiu/runtime/issues?q=is%3Aissue+label%3Anet8-servicing) · [Build this component](https://github.com/marius-bughiu/runtime/blob/release/8.0/.github/fork-release/build.md)
+
+---
+
+## Upstream project documentation
+
 # .NET Runtime
 
 [![Build Status](https://dev.azure.com/dnceng-public/public/_apis/build/status/dotnet/runtime/runtime?branchName=main)](https://dev.azure.com/dnceng-public/public/_build/latest?definitionId=129&branchName=main)
