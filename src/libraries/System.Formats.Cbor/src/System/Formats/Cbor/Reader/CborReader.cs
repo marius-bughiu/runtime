@@ -106,7 +106,8 @@ namespace System.Formats.Cbor
             _isTagContext = default;
             _currentKeyOffset = default;
             _previousKeyEncodingRange = default;
-            _keyEncodingRanges?.Clear();
+            // End the lifetime of the active map even when its set was only partially used.
+            _keyEncodingRanges = null;
             _isConformanceModeCheckEnabled = true;
             _cachedState = CborReaderState.Undefined;
 

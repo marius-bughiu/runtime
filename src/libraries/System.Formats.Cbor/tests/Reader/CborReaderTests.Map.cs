@@ -10,21 +10,55 @@ namespace System.Formats.Cbor.Tests
     public partial class CborReaderTests
     {
         [Theory]
-        [InlineData(10_000, true)]
-        [InlineData(10_001, false)]
-        public static void MapKeyPool_RetainsOnlyBoundedSets(int count, bool retain)
+        [InlineData(12, 12, true)]
+        [InlineData(10_001, 10_001, false)]
+        [InlineData(10_001, 0, false)]
+        public static void MapKeyPool_RetainsOnlyBoundedSets(int allocated, int remaining, bool retain)
         {
-            var reader = new CborReader(new byte[] { 0xA0 }, CborConformanceMode.Strict);
+            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
             var keys = new System.Collections.Generic.HashSet<(int, int)>();
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < allocated; i++)
             {
                 keys.Add((i, 1));
             }
+            if (remaining == 0)
+            {
+                keys.Clear();
+            }
 
-            const System.Reflection.BindingFlags InstancePrivate = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", InstancePrivate)!.Invoke(reader, new object[] { keys });
-            var pool = typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", InstancePrivate)!.GetValue(reader);
-            Assert.Equal(retain, pool is not null);
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", Hidden)!.Invoke(reader, new object[] { keys });
+            Assert.Equal(retain, typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader) is not null);
+        }
+
+#if NETCOREAPP
+        [Fact]
+        public static void MapKeyPool_DropsSparseSetWithOversizedCapacity()
+        {
+            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
+            var keys = new System.Collections.Generic.HashSet<(int, int)>(10_001) { (0, 1) };
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", Hidden)!.Invoke(reader, new object[] { keys });
+            Assert.Null(typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader));
+        }
+#endif
+
+        [Fact]
+        public static void MapKeyPool_ResetReleasesActiveStorage()
+        {
+            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
+            var keys = new System.Collections.Generic.HashSet<(int, int)>();
+            for (int i = 0; i < 10_001; i++)
+            {
+                keys.Add((i, 1));
+            }
+            keys.Clear();
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var active = typeof(CborReader).GetField("_keyEncodingRanges", Hidden)!;
+            active.SetValue(reader, keys);
+            reader.Reset(new byte[] { 0 });
+            Assert.Null(active.GetValue(reader));
+            Assert.Equal(0, reader.ReadInt32());
         }
 
         // Data points taken from https://tools.ietf.org/html/rfc7049#appendix-A
