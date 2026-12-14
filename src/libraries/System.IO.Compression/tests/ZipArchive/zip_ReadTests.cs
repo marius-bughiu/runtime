@@ -12,6 +12,7 @@ namespace System.IO.Compression.Tests
         [Theory]
         [InlineData(0, 5L, 7L, 5L)]
         [InlineData(0, 7L, 5L, 5L)]
+        [InlineData(0, 7L, 0L, 0L)]
         [InlineData(8, 7L, 5L, 7L)]
         public static void CompressedDataLength_RespectsCompressionMethod(int method, long compressed, long uncompressed, long expected)
         {
@@ -23,9 +24,11 @@ namespace System.IO.Compression.Tests
         }
 
         [Theory]
-        [InlineData(0)]
-        [InlineData(5)]
-        public static void StoredEntry_StopsAtDeclaredLength(int size)
+        [InlineData(0, ZipArchiveMode.Read)]
+        [InlineData(5, ZipArchiveMode.Read)]
+        [InlineData(0, ZipArchiveMode.Update)]
+        [InlineData(5, ZipArchiveMode.Update)]
+        public static void StoredEntry_StopsAtDeclaredLength(int size, ZipArchiveMode mode)
         {
             using var storage = new MemoryStream();
             byte[] data = new byte[size];
@@ -36,12 +39,13 @@ namespace System.IO.Compression.Tests
             }
 
             storage.Position = 0;
-            using var reader = new ZipArchive(storage, ZipArchiveMode.Read);
+            using var reader = new ZipArchive(storage, mode);
             ZipArchiveEntry entry = reader.GetEntry("entry")!;
+            long declaredLength = entry.Length;
             using Stream source = entry.Open();
             using var result = new MemoryStream();
             source.CopyTo(result);
-            Assert.Equal(entry.Length, result.Length);
+            Assert.Equal(declaredLength, result.Length);
             Assert.Equal(data, result.ToArray());
             Assert.Equal(-1, source.ReadByte());
         }
