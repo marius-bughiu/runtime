@@ -4,6 +4,7 @@ on:
     branches: [release/8.0]
     paths:
       - src/native/libs/System.Security.Cryptography.Native/**
+      - src/libraries/System.Security.Cryptography/tests/openssl-ocsp/**
       - src/libraries/System.Security.Cryptography/tests/X509Certificates/RevocationTests/**
       - .github/workflows/linux-ocsp-verification.yml
 permissions:
@@ -36,6 +37,7 @@ jobs:
           cmake -S src/native/libs/System.Security.Cryptography.Native -B "$native" \
             -DLOCAL_BUILD=ON -DGEN_SHARED_LIB=OFF -DSTATIC_LIB_DESTINATION=.
           cmake --build "$native" --target objlib --parallel 3
+          bash src/libraries/System.Security.Cryptography/tests/openssl-ocsp/run.sh "$native/CMakeFiles/objlib.dir"
           library=libSystem.Security.Cryptography.Native.OpenSsl.so
           cc -shared -Wl,-z,defs -o "$native/$library" "$native"/CMakeFiles/objlib.dir/*.o -lssl -lcrypto
           install -m 755 "$native/$library" "$host/shared/Microsoft.NETCore.App/$version/$library"
