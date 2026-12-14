@@ -33,13 +33,16 @@ namespace System.Net.Http.WinHttpHandlerUnitTests
             TestControl.ResetAll();
         }
 
-        [Fact]
-        public void AnonymousRedirect_ResetsRequestAuthenticationState()
+        [Theory]
+        [InlineData(HttpStatusCode.OK, HttpStatusCode.OK)]
+        [InlineData(HttpStatusCode.Unauthorized, (HttpStatusCode)0)]
+        [InlineData(HttpStatusCode.ProxyAuthenticationRequired, (HttpStatusCode)0)]
+        public void AnonymousRedirect_ResetsRequestAuthenticationState(HttpStatusCode previous, HttpStatusCode expected)
         {
             using var handler = new WinHttpHandler();
             using var message = new HttpRequestMessage(HttpMethod.Get, "https://example.test/first");
             using var handle = new FakeSafeWinHttpHandle(markAsValid: true);
-            using var state = new WinHttpRequestState { Handler = handler, RequestMessage = message, RequestHandle = handle };
+            using var state = new WinHttpRequestState { Handler = handler, RequestMessage = message, RequestHandle = handle, LastStatusCode = previous };
             var destination = new Uri("https://example.test/second");
 
             typeof(WinHttpRequestCallback).GetMethod("OnRequestRedirect",
@@ -47,6 +50,7 @@ namespace System.Net.Http.WinHttpHandlerUnitTests
                 .Invoke(null, new object[] { state, destination });
 
             Assert.Equal(destination, message.RequestUri);
+            Assert.Equal(expected, state.LastStatusCode);
             Assert.Equal(Interop.WinHttp.WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, APICallHistory.AutoLogonPolicy);
             Assert.Contains("Authorization:", APICallHistory.ClearedRequestHeaders);
             Assert.Contains("Proxy-Authorization:", APICallHistory.ClearedRequestHeaders);
