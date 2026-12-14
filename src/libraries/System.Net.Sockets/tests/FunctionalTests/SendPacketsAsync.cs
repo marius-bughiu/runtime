@@ -131,9 +131,38 @@ namespace System.Net.Sockets.Tests
             expected.AsSpan().CopyTo(memory.GetSpan());
             Assert.False(memory.IsRetained);
 
-            SendPackets(packet.Element, expected.Length, expected);
+            SendPackets(new[] { packet.Element }, SocketError.Success, expected.Length, expected,
+                afterCompletion: () => Assert.False(memory.IsRetained));
+        }
+
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Windows)]
+        public void NativePacketMemory_SetupFailureReleasesPinAndFile()
+        {
+            using var packet = CreateElementForNativeBuffer(size: 4, offset: 0, count: 4);
+            var memory = (NativeMemoryManager)packet.MemoryManager;
+            using var throwing = new ThrowOnPinMemoryManager();
+            using var server = SocketTestServer.SocketTestServerFactory(SocketImplementationType.Async, _serverAddress, out int port);
+            using var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+            socket.Connect(new IPEndPoint(_serverAddress, port));
+            using var args = new SocketAsyncEventArgs
+            {
+                SendPacketsElements = new[] { packet.Element, new SendPacketsElement(throwing.Memory), new SendPacketsElement(TestFileName) }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => socket.SendPacketsAsync(args));
 
             Assert.False(memory.IsRetained);
+            using FileStream exclusive = File.Open(TestFileName, FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+
+        private sealed class ThrowOnPinMemoryManager : MemoryManager<byte>
+        {
+            private readonly byte[] _buffer = new byte[1];
+            public override Span<byte> GetSpan() => _buffer;
+            public override MemoryHandle Pin(int elementIndex = 0) => throw new InvalidOperationException();
+            public override void Unpin() { }
+            protected override void Dispose(bool disposing) { }
         }
 
         [Theory]
@@ -678,7 +707,7 @@ namespace System.Net.Sockets.Tests
             SendPackets(new[] { element }, expectedResult, bytesExpected);
         }
 
-        private void SendPackets(SendPacketsElement[] elements, SocketError expectedResult, int bytesExpected, byte[] contentExpected = null)
+        private void SendPackets(SendPacketsElement[] elements, SocketError expectedResult, int bytesExpected, byte[] contentExpected = null, Action afterCompletion = null)
         {
             Assert.True(Capability.IPv6Support());
 
@@ -702,7 +731,7 @@ namespace System.Net.Sockets.Tests
                         }
                         Assert.Equal(expectedResult, args.SocketError);
                         Assert.Equal(bytesExpected, args.BytesTransferred);
-
+                        afterCompletion?.Invoke();
                     }
 
                     if (contentExpected != null) {
