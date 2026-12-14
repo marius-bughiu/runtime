@@ -1,0 +1,55 @@
+name: Linux OCSP verification
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - src/native/libs/System.Security.Cryptography.Native/**
+      - src/libraries/System.Security.Cryptography/tests/X509Certificates/RevocationTests/**
+      - .github/workflows/linux-ocsp-verification.yml
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the submitted test against the Linux implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOTNET_INSTALL_DIR="$PWD/.dotnet"
+          ./dotnet.sh --version
+          sdk="$DOTNET_INSTALL_DIR"
+          version=$("$sdk/dotnet" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8[.]0[.]/ {print $2}' | sort -V | tail -1)
+          test -n "$version"
+          refs="$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/"
+          test -d "$refs"
+          host="$RUNNER_TEMP/fork-testhost"
+          mkdir -p "$host/shared/Microsoft.NETCore.App"
+          cp -a "$sdk/dotnet" "$sdk/host" "$host/"
+          cp -a "$sdk/shared/Microsoft.NETCore.App/$version" "$host/shared/Microsoft.NETCore.App/"
+          props=(-p:UseLocalTargetingRuntimePack=false "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
+          native="$RUNNER_TEMP/native-crypto"
+          cmake -S src/native/libs/System.Security.Cryptography.Native -B "$native" \
+            -DLOCAL_BUILD=ON -DGEN_SHARED_LIB=OFF -DSTATIC_LIB_DESTINATION=.
+          cmake --build "$native" --target objlib --parallel 3
+          library=libSystem.Security.Cryptography.Native.OpenSsl.so
+          cc -shared -Wl,-z,defs -o "$native/$library" "$native"/CMakeFiles/objlib.dir/*.o -lssl -lcrypto
+          install -m 755 "$native/$library" "$host/shared/Microsoft.NETCore.App/$version/$library"
+          cmp "$native/$library" "$host/shared/Microsoft.NETCore.App/$version/$library"
+          ./dotnet.sh test src/libraries/System.Security.Cryptography/tests/System.Security.Cryptography.Tests.csproj \
+            -c Release -f net8.0-unix -p:TestScope=outerloop "${props[@]}" "-p:NetCoreAppCurrentTestHostPath=$host/" \
+            --filter 'FullyQualifiedName~DelegatedOcspResponder_ValidStatusWithAdditionalChainCandidate' \
+            --logger 'trx;LogFileName=regression.trx' --results-directory "$RUNNER_TEMP/results"
+          python3 - "$RUNNER_TEMP/results/regression.trx" <<'PYTHON'
+          import sys
+          import xml.etree.ElementTree as ET
+          results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          assert len(results) == 1, [r.attrib for r in results]
+          assert "DelegatedOcspResponder_ValidStatusWithAdditionalChainCandidate" in results[0].get("testName")
+          assert results[0].get("outcome") == "Passed", results[0].attrib
+          print("Verified", results[0].get("testName"))
+          PYTHON
