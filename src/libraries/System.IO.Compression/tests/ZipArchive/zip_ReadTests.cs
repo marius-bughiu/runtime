@@ -10,6 +10,43 @@ namespace System.IO.Compression.Tests
     public class zip_ReadTests : ZipFileTestBase
     {
         [Theory]
+        [InlineData(0, 5L, 7L, 5L)]
+        [InlineData(0, 7L, 5L, 5L)]
+        [InlineData(8, 7L, 5L, 7L)]
+        public static void CompressedDataLength_RespectsCompressionMethod(int method, long compressed, long uncompressed, long expected)
+        {
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic;
+            Type methodType = typeof(ZipArchiveEntry).GetNestedType("CompressionMethodValues", Hidden)!;
+            var getLength = typeof(ZipArchiveEntry).GetMethod("GetCompressedDataLength", Hidden | System.Reflection.BindingFlags.Static)!;
+            object actual = getLength.Invoke(null, new object[] { Enum.ToObject(methodType, method), compressed, uncompressed })!;
+            Assert.Equal(expected, (long)actual);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(5)]
+        public static void StoredEntry_StopsAtDeclaredLength(int size)
+        {
+            using var storage = new MemoryStream();
+            byte[] data = new byte[size];
+            using (var writer = new ZipArchive(storage, ZipArchiveMode.Create, leaveOpen: true))
+            using (Stream contents = writer.CreateEntry("entry", CompressionLevel.NoCompression).Open())
+            {
+                contents.Write(data, 0, data.Length);
+            }
+
+            storage.Position = 0;
+            using var reader = new ZipArchive(storage, ZipArchiveMode.Read);
+            ZipArchiveEntry entry = reader.GetEntry("entry")!;
+            using Stream source = entry.Open();
+            using var result = new MemoryStream();
+            source.CopyTo(result);
+            Assert.Equal(entry.Length, result.Length);
+            Assert.Equal(data, result.ToArray());
+            Assert.Equal(-1, source.ReadByte());
+        }
+
+        [Theory]
         [InlineData("normal.zip", "normal")]
         [InlineData("fake64.zip", "small")]
         [InlineData("empty.zip", "empty")]
