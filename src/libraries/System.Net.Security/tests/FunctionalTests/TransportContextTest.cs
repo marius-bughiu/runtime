@@ -34,6 +34,35 @@ namespace System.Net.Security.Tests
             }
         }
 
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        public async Task EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream()
+        {
+            (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
+            using (clientStream)
+            using (serverStream)
+            using (var client = new SslStream(clientStream, false, (_, cert, _, _) => TestConfiguration.ServerCertificate.Equals(cert)))
+            using (var server = new SslStream(serverStream))
+            {
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync("localhost"),
+                    server.AuthenticateAsServerAsync(TestConfiguration.ServerCertificate));
+
+                Assert.Equal(ReadEndpointBinding(client), ReadEndpointBinding(server));
+            }
+
+            static byte[] ReadEndpointBinding(SslStream stream)
+            {
+                using ChannelBinding binding = stream.TransportContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+                Assert.NotNull(binding);
+                Assert.False(binding.IsInvalid);
+                Assert.True(binding.Size > 0);
+                var data = new byte[binding.Size];
+                Marshal.Copy(binding.DangerousGetHandle(), data, 0, data.Length);
+                return data;
+            }
+        }
+
         private static void CheckTransportContext(TransportContext context)
         {
             using ChannelBinding cbt1 = context.GetChannelBinding(ChannelBindingKind.Endpoint);
