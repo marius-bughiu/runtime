@@ -122,6 +122,20 @@ namespace System.Net.Sockets.Tests
 
         #region Buffers
 
+        [Fact]
+        public void NativePacketMemory_IsUnpinnedAfterCompletion()
+        {
+            using var packet = CreateElementForNativeBuffer(size: 4, offset: 0, count: 4);
+            var memory = (NativeMemoryManager)packet.MemoryManager;
+            byte[] expected = new byte[] { 1, 2, 3, 4 };
+            expected.AsSpan().CopyTo(memory.GetSpan());
+            Assert.False(memory.IsRetained);
+
+            SendPackets(packet.Element, expected.Length, expected);
+
+            Assert.False(memory.IsRetained);
+        }
+
         [Theory]
         [InlineData(BufferType.ByteArray)]
         [InlineData(BufferType.ManagedMemory)]
