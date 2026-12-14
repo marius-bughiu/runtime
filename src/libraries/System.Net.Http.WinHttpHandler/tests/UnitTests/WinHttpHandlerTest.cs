@@ -34,6 +34,25 @@ namespace System.Net.Http.WinHttpHandlerUnitTests
         }
 
         [Fact]
+        public void AnonymousRedirect_ResetsRequestAuthenticationState()
+        {
+            using var handler = new WinHttpHandler();
+            using var message = new HttpRequestMessage(HttpMethod.Get, "https://example.test/first");
+            using var handle = new FakeSafeWinHttpHandle(markAsValid: true);
+            using var state = new WinHttpRequestState { Handler = handler, RequestMessage = message, RequestHandle = handle };
+            var destination = new Uri("https://example.test/second");
+
+            typeof(WinHttpRequestCallback).GetMethod("OnRequestRedirect",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(null, new object[] { state, destination });
+
+            Assert.Equal(destination, message.RequestUri);
+            Assert.Equal(Interop.WinHttp.WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, APICallHistory.AutoLogonPolicy);
+            Assert.Contains("Authorization:", APICallHistory.ClearedRequestHeaders);
+            Assert.Contains("Proxy-Authorization:", APICallHistory.ClearedRequestHeaders);
+        }
+
+        [Fact]
         public void Ctor_ExpectedDefaultPropertyValues()
         {
             var handler = new WinHttpHandler();
