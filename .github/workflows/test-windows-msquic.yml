@@ -1,0 +1,36 @@
+name: Test Windows MsQuic dependency
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - eng/Versions.props
+      - src/libraries/System.Net.Quic/src/System.Net.Quic.csproj
+      - .github/fork-release/test-msquic.ps1
+      - .github/workflows/test-windows-msquic.yml
+  push:
+    branches: [release/8.0]
+    paths:
+      - eng/Versions.props
+      - src/libraries/System.Net.Quic/src/System.Net.Quic.csproj
+      - .github/fork-release/test-msquic.ps1
+      - .github/workflows/test-windows-msquic.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            eng/Versions.props
+            NuGet.config
+            .github/fork-release/test-msquic.ps1
+          sparse-checkout-cone-mode: false
+      - name: Verify the shipped Windows dependency and open its native API
+        shell: pwsh
+        run: ./.github/fork-release/test-msquic.ps1
