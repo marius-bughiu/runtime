@@ -25,6 +25,30 @@ namespace System.Net.Security.Tests
         private static readonly byte[] s_Hello = "Hello"u8.ToArray();
 
         [Fact]
+        public void PacLogonInformation_ProjectsGroupWithItsIssuerAndSubject()
+        {
+            const string TestGroup = "S-1-5-21-1-2-3-1001";
+            var logonInfo = new KerberosPacLogonInfo();
+            logonInfo.GroupSids.Add(TestGroup);
+            var identity = new System.Security.Claims.ClaimsIdentity();
+
+            logonInfo.AddClaimsTo(identity);
+
+            var claim = Assert.Single(identity.Claims);
+            Assert.Equal(System.Security.Claims.ClaimTypes.GroupSid, claim.Type);
+            Assert.Equal(TestGroup, claim.Value);
+            Assert.Equal("AD AUTHORITY", claim.Issuer);
+            Assert.Equal(claim.Issuer, claim.OriginalIssuer);
+            Assert.Same(identity, claim.Subject);
+        }
+
+        [Fact]
+        public void AbsentPacLogonInformation_ProvidesNoIdentityClaims()
+        {
+            Assert.Null(KerberosPacLogonInfo.Decode(ReadOnlySpan<byte>.Empty));
+        }
+
+        [Fact]
         public void Constructor_Overloads_Validation()
         {
             AssertExtensions.Throws<ArgumentNullException>("clientOptions", () => { new NegotiateAuthentication((NegotiateAuthenticationClientOptions)null); });

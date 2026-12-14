@@ -1,0 +1,58 @@
+name: Test Kerberos identity claims on Linux
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - 'src/libraries/Common/src/System/Net/Security/KerberosPacLogonInfo.cs'
+      - 'src/libraries/Common/src/Interop/Unix/System.Net.Security.Native/**'
+      - 'src/libraries/System.Net.Security/**'
+      - 'src/native/libs/System.Net.Security.Native/**'
+      - 'src/native/libs/configure.cmake'
+      - '.github/workflows/kerberos-claims.yml'
+  push:
+    branches: [release/8.0]
+    paths:
+      - 'src/libraries/Common/src/System/Net/Security/KerberosPacLogonInfo.cs'
+      - 'src/libraries/Common/src/Interop/Unix/System.Net.Security.Native/**'
+      - 'src/libraries/System.Net.Security/**'
+      - 'src/native/libs/System.Net.Security.Native/**'
+      - 'src/native/libs/configure.cmake'
+      - '.github/workflows/kerberos-claims.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the native GSS library and verify feature detection
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libkrb5-dev libssl-dev libicu-dev zlib1g-dev
+          ./src/native/libs/build-native.sh x64 Release outconfig kerberos-check -os linux -configureonly
+          cmake --build artifacts/obj/native/kerberos-check --target System.Net.Security.Native --parallel 2
+          grep -Fx '#define HAVE_GSS_GET_NAME_ATTRIBUTE 1' artifacts/obj/native/kerberos-check/Common/pal_config.h
+      - name: Test the rebuilt managed and native libraries
+        run: |
+          set -euo pipefail
+          ./dotnet.sh --version
+          sdk=$(dirname "$(realpath .dotnet/dotnet)")
+          version=$("$sdk/dotnet" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8\.0\.[0-9]+$/ { print $2 }' | sort -V | tail -1)
+          test -n "$version"
+          host="$RUNNER_TEMP/kerberos-testhost"
+          mkdir -p "$host/shared/Microsoft.NETCore.App"
+          cp "$sdk/dotnet" "$host"
+          cp -a "$sdk/host" "$host"
+          cp -a "$sdk/shared/Microsoft.NETCore.App/$version" "$host/shared/Microsoft.NETCore.App/"
+          props=(-c Release -p:UseLocalTargetingRuntimePack=false "-p:MicrosoftNetCoreAppRefPackRefDir=$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/" "-p:NetCoreAppCurrentTestHostPath=$host/")
+          ./dotnet.sh build src/libraries/System.Net.Security/src/System.Net.Security.csproj -f net8.0-linux "${props[@]}"
+          native=artifacts/obj/native/kerberos-check/System.Net.Security.Native/libSystem.Net.Security.Native.so
+          cp "$native" artifacts/bin/System.Net.Security/Release/net8.0-linux/System.Net.Security.dll "$host/shared/Microsoft.NETCore.App/$version/"
+          ./dotnet.sh test src/libraries/System.Net.Security/tests/UnitTests/System.Net.Security.Unit.Tests.csproj -f net8.0-unix "${props[@]}" --filter 'FullyQualifiedName~PacLogonInformation_'
+          ./dotnet.sh test src/libraries/System.Net.Security/tests/FunctionalTests/System.Net.Security.Tests.csproj -f net8.0-unix "${props[@]}" --filter 'FullyQualifiedName=System.Net.Security.Tests.NegotiateAuthenticationKerberosTest.Loopback_Success'

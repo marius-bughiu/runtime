@@ -58,6 +58,14 @@ namespace System.Net.Security.Tests
                 Assert.Equal("Kerberos", serverNegotiateAuthentication.Package);
                 Assert.True(clientNegotiateAuthentication.IsAuthenticated);
                 Assert.True(serverNegotiateAuthentication.IsAuthenticated);
+
+                var identity = Assert.IsAssignableFrom<System.Security.Claims.ClaimsIdentity>(serverNegotiateAuthentication.RemoteIdentity);
+                Assert.True(identity.IsAuthenticated);
+                Assert.False(string.IsNullOrEmpty(identity.Name));
+                // The test KDC issues tickets without a PAC.
+                Assert.DoesNotContain(identity.Claims, claim =>
+                    claim.Type is System.Security.Claims.ClaimTypes.PrimarySid or
+                        System.Security.Claims.ClaimTypes.PrimaryGroupSid or System.Security.Claims.ClaimTypes.GroupSid);
             });
         }
 
