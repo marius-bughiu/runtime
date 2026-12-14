@@ -11,6 +11,7 @@ using System.Security.Authentication.ExtendedProtection;
 using System.Security.Principal;
 using System.Text;
 using System.Threading.Tasks;
+using Kerberos.NET.Entities.Pac;
 using Xunit;
 
 namespace System.Net.Security.Tests
@@ -25,21 +26,38 @@ namespace System.Net.Security.Tests
         private static readonly byte[] s_Hello = "Hello"u8.ToArray();
 
         [Fact]
-        public void PacLogonInformation_ProjectsGroupWithItsIssuerAndSubject()
+        public void PacLogonInformation_ProjectsUserAndGroupClaimsFromAnOrdinaryLogonRecord()
         {
-            const string TestGroup = "S-1-5-21-1-2-3-1001";
-            var logonInfo = new KerberosPacLogonInfo();
-            logonInfo.GroupSids.Add(TestGroup);
+            var domain = new Kerberos.NET.Entities.Pac.SecurityIdentifier(IdentifierAuthority.NTAuthority, new uint[] { 21, 1, 2, 3 }, SidAttributes.SE_GROUP_ENABLED);
+            var record = new PacLogonInfo
+            {
+                UserName = "reader",
+                UserDisplayName = "Test Reader",
+                DomainName = "EXAMPLE",
+                DomainSid = domain,
+                ServerName = "TEST",
+                UserId = 1001,
+                GroupId = 513,
+                GroupIds = new[] { new GroupMembership { RelativeId = 513, Attributes = SidAttributes.SE_GROUP_ENABLED } },
+                LogonScript = string.Empty,
+                ProfilePath = string.Empty,
+                HomeDirectory = string.Empty,
+                HomeDrive = string.Empty,
+            };
+            var logonInfo = KerberosPacLogonInfo.Decode(record.Marshal().Span);
+            Assert.NotNull(logonInfo);
             var identity = new System.Security.Claims.ClaimsIdentity();
-
             logonInfo.AddClaimsTo(identity);
 
-            var claim = Assert.Single(identity.Claims);
-            Assert.Equal(System.Security.Claims.ClaimTypes.GroupSid, claim.Type);
-            Assert.Equal(TestGroup, claim.Value);
-            Assert.Equal("AD AUTHORITY", claim.Issuer);
-            Assert.Equal(claim.Issuer, claim.OriginalIssuer);
-            Assert.Same(identity, claim.Subject);
+            Assert.Equal("S-1-5-21-1-2-3-1001", identity.FindFirst(System.Security.Claims.ClaimTypes.PrimarySid)?.Value);
+            Assert.Equal("S-1-5-21-1-2-3-513", identity.FindFirst(System.Security.Claims.ClaimTypes.PrimaryGroupSid)?.Value);
+            Assert.Equal("S-1-5-21-1-2-3-513", identity.FindFirst(System.Security.Claims.ClaimTypes.GroupSid)?.Value);
+            Assert.All(identity.Claims, claim =>
+            {
+                Assert.Equal("AD AUTHORITY", claim.Issuer);
+                Assert.Equal(claim.Issuer, claim.OriginalIssuer);
+                Assert.Same(identity, claim.Subject);
+            });
         }
 
         [Fact]
