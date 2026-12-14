@@ -15,6 +15,28 @@ namespace System.Text.Json.Serialization.Tests
 {
     public static class CacheTests
     {
+        [Theory]
+        [InlineData(256, true)]
+        [InlineData(257, false)]
+        public static void UnmappedPropertyCache_HonorsLengthBoundary(int length, bool shouldCache)
+        {
+            var options = new JsonSerializerOptions();
+            string name = new string('n', length);
+            string json = "{\"" + name + "\":1}";
+            Assert.NotNull(JsonSerializer.Deserialize<CacheBoundaryModel>(json, options));
+            var typeInfo = options.GetTypeInfo(typeof(CacheBoundaryModel));
+            var field = typeof(JsonTypeInfo).GetField("_propertyRefsSorted", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var refs = (Array?)field.GetValue(typeInfo);
+            bool containsName = refs?.Cast<object>().Any(entry =>
+            {
+                byte[] cachedName = (byte[])entry.GetType().GetField("NameFromJson")!.GetValue(entry)!;
+                return Encoding.UTF8.GetString(cachedName) == name;
+            }) == true;
+            Assert.Equal(shouldCache, containsName);
+        }
+
+        private sealed class CacheBoundaryModel { public int Known { get; set; } }
+
         [Fact, OuterLoop]
         public static async Task MultipleThreads_SameType_DifferentJson_Looping()
         {
