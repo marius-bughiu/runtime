@@ -9,6 +9,24 @@ namespace System.Formats.Cbor.Tests
 {
     public partial class CborReaderTests
     {
+        [Theory]
+        [InlineData(10_000, true)]
+        [InlineData(10_001, false)]
+        public static void MapKeyPool_RetainsOnlyBoundedSets(int count, bool retain)
+        {
+            var reader = new CborReader(new byte[] { 0xA0 }, CborConformanceMode.Strict);
+            var keys = new System.Collections.Generic.HashSet<(int, int)>();
+            for (int i = 0; i < count; i++)
+            {
+                keys.Add((i, 1));
+            }
+
+            const System.Reflection.BindingFlags InstancePrivate = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", InstancePrivate)!.Invoke(reader, new object[] { keys });
+            var pool = typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", InstancePrivate)!.GetValue(reader);
+            Assert.Equal(retain, pool is not null);
+        }
+
         // Data points taken from https://tools.ietf.org/html/rfc7049#appendix-A
         // Additional pairs generated using http://cbor.me/
 
