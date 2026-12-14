@@ -22,7 +22,7 @@ namespace System.Security.Cryptography.Cose.Tests
             };
             var equivalent = new CoseHeaderLabel(value);
             Assert.Equal(value, labels[equivalent]);
-            Type marvin = typeof(CoseHeaderLabel).Assembly.GetType("System.Marvin", throwOnError: true)!;
+            Type marvin = Type.GetType("System.Marvin, System.Security.Cryptography.Cose", throwOnError: true)!;
             ulong seed = (ulong)marvin.GetProperty("DefaultSeed")!.GetValue(null)!;
             var hash = (SeededHash)marvin.GetMethod("ComputeHash32", new[] { typeof(ReadOnlySpan<byte>), typeof(ulong) })!
                 .CreateDelegate(typeof(SeededHash));
