@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [release/8.0]
     paths:
+      - NuGet.config
       - eng/Versions.props
       - src/libraries/System.Net.Quic/src/System.Net.Quic.csproj
       - .github/fork-release/test-msquic.ps1
@@ -10,6 +11,7 @@ on:
   push:
     branches: [release/8.0]
     paths:
+      - NuGet.config
       - eng/Versions.props
       - src/libraries/System.Net.Quic/src/System.Net.Quic.csproj
       - .github/fork-release/test-msquic.ps1
