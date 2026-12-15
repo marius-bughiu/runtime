@@ -69,7 +69,33 @@ namespace System.Net.Security.Tests
                 "x+HmjMnXMzy2iG7B3RkXX1WXQEfdRrfI11GW00B69KOjVB0Cw+CbDUH2NaJwODioVL2oJ/s9fI/X4Y1L1FW88btARRBMrIEc" +
                 "gprqDPXhWVwbbwpxCacqm6susSouvZAs3mfUyQhUe0wQaJEyfimE/qZGeOP2Ffjdem8Mi1Q6EyfaEwCeG8rcECCipNSJyxN2" +
                 "Aok="));
-            Assert.Equal("1.2.840.113549.1.1.10", multipleHashes.SignatureAlgorithm.Value);
+            await CheckPssEndpointMetadataAsync(multipleHashes, expectedDigest: null);
+        }
+
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        public async Task EndpointBinding_UpgradesDefaultPssHashToSha256()
+        {
+            // The public fixture has an empty RSASSA-PSS-params sequence, so both
+            // hashes default to SHA-1. It is never used to authenticate a connection.
+            using var defaults = new X509Certificate2(Convert.FromBase64String(
+                "MIIC9jCCAd6gAwIBAgIBAjANBgkqhkiG9w0BAQowADAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwHhcNMjYxMjE1MDkwNjMzWhcN" +
+                "MzYxMjEyMDkwNjMzWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC6W/Yi" +
+                "fWc7aSICbjwKanKzOHe/kxUo2SYX3CAitsQoEedzJHE/UZ3CPgaEjLSbSxBK7f+h2+NUp2dZs/ifXh7oHD/Cpmh7bSEC5Z0x" +
+                "yMMoG0GUE0PE6G0J1HTH3ISOgDuwqHgu7ZpK9LI56V+O8riuUtYYzVTkADpJWuAVBrWk2zz6U9R5fZeHCpq505023Jl7jx8D" +
+                "7QPiONLbPqAyE4L9QlHLiZjFg1pXxQ9WiCe9aqijOBUZjR9SBagIw+/I3kLr0uUwi51XHcHFP3PXvOPqQNfso7W5Kn/YLptw" +
+                "zS3l9VHq5vwCPuToS7Im42l2wKDu6ETQan3RwfAcPsBTr0stAgMBAAGjUzBRMB0GA1UdDgQWBBTMrOoxXxSWzMTi6TOTMFT6" +
+                "PR46MzAfBgNVHSMEGDAWgBTMrOoxXxSWzMTi6TOTMFT6PR46MzAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCjAAA4IB" +
+                "AQBRjCPfawzd56/PlrGhAffBN3s0RVJ568DoRIE1treKRIqSiHNzA7I2jl6JRakuTmhyDIBnIw0vNpj+aHClJjEkVgrWwLmW" +
+                "KErMPrD2c98KU0metzYKDwXo95C3w6l6YqFH0zC5B/uxoBlZL9KZ8ojMwxz8VaBBskBk99JEvMgA8OtFMBteInPZ2z97srQM" +
+                "VC/2jTK0+jH7pbp9MxiEWgRK8j43L0hbO8Gg/cWwXpC8gdvCVWSrlFysie0rnH67IOe7XtuEyzvGINtx8h9NicoTQEGJuI5i" +
+                "D3Ldth0LtzOC0BG4ffXWnRLe3vrKyS/d9cdghvgT5PkrB1xt0EJtQzyC"));
+            await CheckPssEndpointMetadataAsync(defaults, SHA256.HashData(defaults.RawDataMemory.Span));
+        }
+
+        private static async Task CheckPssEndpointMetadataAsync(X509Certificate2 certificate, byte[] expectedDigest)
+        {
+            Assert.Equal("1.2.840.113549.1.1.10", certificate.SignatureAlgorithm.Value);
 
             var context = SslStreamCertificateContext.Create(TestConfiguration.ServerCertificate, null, offline: true);
             (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
@@ -90,10 +116,17 @@ namespace System.Net.Security.Tests
                 object original = data.GetValue(context);
                 try
                 {
-                    data.SetValue(context, multipleHashes.RawDataMemory);
+                    data.SetValue(context, certificate.RawDataMemory);
                     Assert.True(server.IsAuthenticated);
-                    using ChannelBinding binding = server.TransportContext.GetChannelBinding(ChannelBindingKind.Endpoint);
-                    Assert.Null(binding);
+                    if (expectedDigest is null)
+                    {
+                        using ChannelBinding binding = server.TransportContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+                        Assert.Null(binding);
+                    }
+                    else
+                    {
+                        Assert.True(ReadEndpointBinding(server).AsSpan().EndsWith(expectedDigest));
+                    }
                 }
                 finally
                 {
