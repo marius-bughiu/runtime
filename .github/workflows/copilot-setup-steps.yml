@@ -21,21 +21,33 @@ jobs:
         env:
           LIBMSQUIC_VERSION: '2.4.8'
         run: |
-          sudo ./eng/common/native/install-dependencies.sh && \
-          sudo apt-get install -qq -y \
-            curl \
-            libbpf1 \
-            libelf1t64 \
-            libnl-3-200 \
-            libnl-route-3-200 \
-            libnuma1 \
-            libxdp1 && \
-          curl -LO "https://packages.microsoft.com/ubuntu/24.04/prod/pool/main/libm/libmsquic/libmsquic_${LIBMSQUIC_VERSION}_amd64.deb" && \
-          sudo dpkg -i libmsquic* && \
-          rm libmsquic*
+          if [[ -x ./eng/common/native/install-dependencies.sh ]]; then
+            sudo ./eng/common/native/install-dependencies.sh && \
+            sudo apt-get install -qq -y \
+              curl \
+              libbpf1 \
+              libelf1t64 \
+              libnl-3-200 \
+              libnl-route-3-200 \
+              libnuma1 \
+              libxdp1 && \
+            curl -LO "https://packages.microsoft.com/ubuntu/24.04/prod/pool/main/libm/libmsquic/libmsquic_${LIBMSQUIC_VERSION}_amd64.deb" && \
+            sudo dpkg -i libmsquic* && \
+            rm libmsquic*
+          else
+            # The .NET 8 checkout uses the earlier native build layout.
+            sudo ./eng/install-native-dependencies.sh linux
+            sudo apt-get install -y lld ninja-build python-is-python3 unzip
+          fi
 
-      - name: Restore solution
-        run: ./build.sh --restore --excludecibinarylog --warnaserror false /p:BuildAllConfigurations=true /p:DotNetBuildAllRuntimePacks=true /p:DotNetBuildTests=true
+      - name: Prepare the checkout SDK
+        run: |
+          if [[ -x ./eng/common/native/install-dependencies.sh ]]; then
+            ./build.sh --restore --excludecibinarylog --warnaserror false /p:BuildAllConfigurations=true /p:DotNetBuildAllRuntimePacks=true /p:DotNetBuildTests=true
+          else
+            # Bootstrap the pinned servicing SDK. The PR jobs restore their individual projects.
+            ./dotnet.sh --version
+          fi
 
       - name: Put dotnet on the path
         run: echo "PATH=$PWD/.dotnet:$PATH" >> $GITHUB_ENV
