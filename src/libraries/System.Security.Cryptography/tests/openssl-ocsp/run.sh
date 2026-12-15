@@ -21,5 +21,5 @@ openssl ocsp -index index -rsigner ca.pem -rkey ca.key -CA ca.pem -issuer ca.pem
     -ndays 1 -respout response.der
 openssl ocsp -respin response.der -issuer ca.pem -cert leaf.pem -CAfile ca.pem -no_nonce
 
-cc "$source_dir/verify.c" "$objects"/*.o -Wl,--wrap=OCSP_basic_verify -lssl -lcrypto -o verify
+cc "$source_dir/verify.c" "$objects"/*.o -Wl,--wrap=OCSP_basic_verify -Wl,--wrap=X509_STORE_CTX_get1_issuer -lssl -lcrypto -o verify
 ./verify
