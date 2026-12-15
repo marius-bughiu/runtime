@@ -207,6 +207,7 @@ namespace System.IO.Compression
                 if (readUncompressedSize)
                 {
                     zip64Block._uncompressedSize = reader.ReadInt64();
+                    if (zip64Block._uncompressedSize < 0) throw new InvalidDataException(SR.FieldTooBigUncompressedSize);
                 }
                 else if (readAllFields)
                 {
@@ -219,6 +220,7 @@ namespace System.IO.Compression
                 if (readCompressedSize)
                 {
                     zip64Block._compressedSize = reader.ReadInt64();
+                    if (zip64Block._compressedSize < 0) throw new InvalidDataException(SR.FieldTooBigCompressedSize);
                 }
                 else if (readAllFields)
                 {
@@ -231,6 +233,7 @@ namespace System.IO.Compression
                 if (readLocalHeaderOffset)
                 {
                     zip64Block._localHeaderOffset = reader.ReadInt64();
+                    if (zip64Block._localHeaderOffset < 0) throw new InvalidDataException(SR.FieldTooBigLocalHeaderOffset);
                 }
                 else if (readAllFields)
                 {
@@ -248,11 +251,6 @@ namespace System.IO.Compression
                 {
                     _ = reader.ReadInt32();
                 }
-
-                // original values are unsigned, so implies value is too big to fit in signed integer
-                if (zip64Block._uncompressedSize < 0) throw new InvalidDataException(SR.FieldTooBigUncompressedSize);
-                if (zip64Block._compressedSize < 0) throw new InvalidDataException(SR.FieldTooBigCompressedSize);
-                if (zip64Block._localHeaderOffset < 0) throw new InvalidDataException(SR.FieldTooBigLocalHeaderOffset);
 
                 return true;
             }

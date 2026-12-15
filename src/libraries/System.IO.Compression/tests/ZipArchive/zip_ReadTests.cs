@@ -10,6 +10,26 @@ namespace System.IO.Compression.Tests
     public class zip_ReadTests : ZipFileTestBase
     {
         [Theory]
+        [InlineData(true, false, false, "UncompressedSize")]
+        [InlineData(false, true, false, "CompressedSize")]
+        [InlineData(false, false, true, "LocalHeaderOffset")]
+        public static void Zip64SingleField_ReadsOrdinaryValue(bool size, bool compressed, bool offset, string property)
+        {
+            using var storage = new MemoryStream();
+            using (var writer = new BinaryWriter(storage, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write((ushort)1); // ZIP64 extended information.
+                writer.Write((ushort)sizeof(long));
+                writer.Write(42L);
+            }
+
+            storage.Position = 0;
+            Type type = typeof(ZipArchive).Assembly.GetType("System.IO.Compression.Zip64ExtraField", throwOnError: true)!;
+            object block = type.GetMethod("GetJustZip64Block")!.Invoke(null, new object[] { storage, size, compressed, offset, false })!;
+            Assert.Equal(42L, (long)type.GetProperty(property)!.GetValue(block)!);
+        }
+
+        [Theory]
         [InlineData(0, 5L, 7L, 5L)]
         [InlineData(0, 7L, 5L, 5L)]
         [InlineData(0, 7L, 0L, 0L)]
