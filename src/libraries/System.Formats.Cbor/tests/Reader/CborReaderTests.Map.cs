@@ -9,6 +9,126 @@ namespace System.Formats.Cbor.Tests
 {
     public partial class CborReaderTests
     {
+        [Theory]
+        [InlineData(12, 12, true)]
+        [InlineData(10_001, 10_001, false)]
+        [InlineData(10_001, 0, false)]
+        public static void MapKeyPool_RetainsOnlyBoundedSets(int allocated, int remaining, bool retain)
+        {
+            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
+            var keys = new System.Collections.Generic.HashSet<(int, int)>();
+            for (int i = 0; i < allocated; i++)
+            {
+                keys.Add((i, 1));
+            }
+            if (remaining == 0)
+            {
+                keys.Clear();
+            }
+
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", Hidden)!.Invoke(reader, new object[] { keys });
+            Assert.Equal(retain, typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader) is not null);
+        }
+
+        [Fact]
+        public static void MapKeyPool_RollbackRestoresEncodedKeyComparer()
+        {
+            // Valid strict map {1: 1, 2: 2, 3: 3}; equal value encodings give independent probe offsets.
+            byte[] data = { 0xA3, 1, 1, 2, 2, 3, 3 };
+            var reader = new CborReader(data, CborConformanceMode.Strict);
+            Assert.Equal(3, reader.ReadStartMap());
+            Assert.Equal(1, reader.ReadInt32());
+            Assert.Equal(1, reader.ReadInt32());
+
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            object checkpoint = typeof(CborReader).GetMethod("CreateCheckpoint", Hidden)!.Invoke(reader, null)!;
+            Assert.Equal(2, reader.ReadInt32());
+            Assert.Equal(2, reader.ReadInt32());
+            var ranges = (System.Collections.Generic.HashSet<(int, int)>)typeof(CborReader)
+                .GetField("_keyEncodingRanges", Hidden)!.GetValue(reader)!;
+            Assert.True(ranges.Contains((2, 1)));
+            Assert.True(ranges.Contains((4, 1)));
+
+            typeof(CborReader).GetMethod("RestoreCheckpoint", Hidden)!.Invoke(reader, new[] { checkpoint });
+            Assert.True(ranges.Contains((2, 1)));
+            Assert.False(ranges.Contains((4, 1)));
+            Assert.Equal(2, reader.ReadInt32());
+            Assert.Equal(2, reader.ReadInt32());
+            Assert.Equal(3, reader.ReadInt32());
+            Assert.Equal(3, reader.ReadInt32());
+            reader.ReadEndMap();
+            Assert.Equal(CborReaderState.Finished, reader.PeekState());
+        }
+
+        [Theory]
+        [InlineData(12, 4, false)]
+        [InlineData(10_001, 4, true)]
+        public static void MapKeyPool_RollbackPreservesSurvivorsAndCompactsOnlyOversizedSets(int count, int checkpoint, bool compact)
+        {
+            var keys = new System.Collections.Generic.HashSet<(int, int)>();
+            for (int i = 0; i < count; i++) keys.Add((i, 1));
+            int before = GetCapacity(keys);
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            typeof(CborReader).GetMethod("RemoveKeyEncodingRangesAfterCheckpoint", Hidden)!
+                .Invoke(null, new object[] { keys, checkpoint });
+
+            Assert.Equal(checkpoint, keys.Count);
+            Assert.False(keys.Add((0, 1))); // A key before the checkpoint still participates in duplicate detection.
+            Assert.True(keys.Add((checkpoint, 1)));
+            if (compact)
+            {
+                Assert.InRange(GetCapacity(keys), checkpoint, 10_000);
+            }
+            else
+            {
+                Assert.Equal(before, GetCapacity(keys));
+            }
+
+            static int GetCapacity(System.Collections.Generic.HashSet<(int, int)> set)
+            {
+#if NETCOREAPP
+                return set.EnsureCapacity(0);
+#else
+                // The framework HashSet exposes no public capacity query.
+                var buckets = typeof(System.Collections.Generic.HashSet<(int, int)>)
+                    .GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .Single(field => field.FieldType == typeof(int[]));
+                return ((int[])buckets.GetValue(set)!).Length;
+#endif
+            }
+        }
+
+#if NETCOREAPP
+        [Fact]
+        public static void MapKeyPool_DropsSparseSetWithOversizedCapacity()
+        {
+            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
+            var keys = new System.Collections.Generic.HashSet<(int, int)>(10_001) { (0, 1) };
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", Hidden)!.Invoke(reader, new object[] { keys });
+            Assert.Null(typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader));
+        }
+#endif
+
+        [Fact]
+        public static void MapKeyPool_ResetReleasesActiveStorage()
+        {
+            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
+            var keys = new System.Collections.Generic.HashSet<(int, int)>();
+            for (int i = 0; i < 10_001; i++)
+            {
+                keys.Add((i, 1));
+            }
+            keys.Clear();
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var active = typeof(CborReader).GetField("_keyEncodingRanges", Hidden)!;
+            active.SetValue(reader, keys);
+            reader.Reset(new byte[] { 0 });
+            Assert.Null(active.GetValue(reader));
+            Assert.Equal(0, reader.ReadInt32());
+        }
+
         // Data points taken from https://tools.ietf.org/html/rfc7049#appendix-A
         // Additional pairs generated using http://cbor.me/
 

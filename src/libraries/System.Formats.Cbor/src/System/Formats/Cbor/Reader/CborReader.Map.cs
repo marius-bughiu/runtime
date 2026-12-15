@@ -8,6 +8,8 @@ namespace System.Formats.Cbor
 {
     public partial class CborReader
     {
+        private const int MaxRetainedKeyEncodingRangeCount = 10_000;
+
         private KeyEncodingComparer? _keyEncodingComparer;
         private Stack<HashSet<(int Offset, int Length)>>? _pooledKeyEncodingRangeAllocations;
 
@@ -189,11 +191,20 @@ namespace System.Formats.Cbor
 
         private void ReturnKeyEncodingRangeAllocation(HashSet<(int Offset, int Length)>? allocation)
         {
-            if (allocation != null)
+            if (allocation is null || allocation.Count == 0 || allocation.Count > MaxRetainedKeyEncodingRangeCount)
             {
-                _pooledKeyEncodingRangeAllocations ??= new Stack<HashSet<(int Offset, int Length)>>();
-                _pooledKeyEncodingRangeAllocations.Push(allocation);
+                return;
             }
+
+#if NETCOREAPP
+            // A rollback can remove entries without releasing their backing storage.
+            if (allocation.EnsureCapacity(0) > MaxRetainedKeyEncodingRangeCount)
+            {
+                return;
+            }
+#endif
+            _pooledKeyEncodingRangeAllocations ??= new Stack<HashSet<(int Offset, int Length)>>();
+            _pooledKeyEncodingRangeAllocations.Push(allocation);
         }
 
         // Comparing buffer slices up to their binary content

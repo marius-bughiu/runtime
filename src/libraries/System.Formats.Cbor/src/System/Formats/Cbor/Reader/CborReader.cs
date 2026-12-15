@@ -106,7 +106,8 @@ namespace System.Formats.Cbor
             _isTagContext = default;
             _currentKeyOffset = default;
             _previousKeyEncodingRange = default;
-            _keyEncodingRanges?.Clear();
+            // End the lifetime of the active map even when its set was only partially used.
+            _keyEncodingRanges = null;
             _isConformanceModeCheckEnabled = true;
             _cachedState = CborReaderState.Undefined;
 
@@ -408,6 +409,18 @@ namespace System.Formats.Cbor
                 previousKeyEncodingRange: _previousKeyEncodingRange);
         }
 
+        private static void RemoveKeyEncodingRangesAfterCheckpoint(HashSet<(int Offset, int Length)> ranges, int checkpointOffset)
+        {
+            bool wasOversized = ranges.Count > MaxRetainedKeyEncodingRangeCount;
+            ranges.RemoveWhere(key => key.Offset >= checkpointOffset);
+            if (wasOversized && ranges.Count <= MaxRetainedKeyEncodingRangeCount)
+            {
+                // Older targets cannot query capacity when returning a set to the pool.
+                // Compact only when rollback makes an oversized set eligible for reuse.
+                ranges.TrimExcess();
+            }
+        }
+
         private void RestoreCheckpoint(in Checkpoint checkpoint)
         {
             int restoreHeight = CurrentDepth - checkpoint.Depth;
@@ -440,8 +453,7 @@ namespace System.Formats.Cbor
             // This is only needed when rolling back key reads in the Strict conformance mode.
             if (_keyEncodingRanges != null && _itemsRead > checkpoint.ItemsRead)
             {
-                int checkpointOffset = checkpoint.Offset;
-                _keyEncodingRanges.RemoveWhere(key => key.Offset >= checkpointOffset);
+                RemoveKeyEncodingRangesAfterCheckpoint(_keyEncodingRanges, checkpoint.Offset);
             }
 
             _offset = checkpoint.Offset;
