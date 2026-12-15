@@ -13,10 +13,13 @@ def main():
     windows = os.name == "nt"
     wrapper = Path("dotnet.cmd" if windows else "dotnet.sh").resolve()
     subprocess.run([str(wrapper), "--version"], check=True)
+    # dotnet.cmd prints the selected SDK directory before MSBuild's JSON output.
+    # After bootstrapping use the Windows toolset record; Unix can call its quiet wrapper.
+    host = Path(Path("artifacts/toolset/sdk.txt").read_text().strip(), "dotnet.exe") if windows else wrapper
     project = Path("src/libraries", library, "src", library + ".csproj")
     properties = ["PackageId", "PackageVersion", "AssemblyName", "AssemblyVersion", "TargetFrameworks"]
     command = [
-        str(wrapper), "msbuild", str(project), "-nologo", "-p:Configuration=Release",
+        str(host), "msbuild", str(project), "-nologo", "-p:Configuration=Release",
         "-p:StabilizePackageVersion=true", "-p:SuppressFinalPackageVersion=false",
         "-p:EnableWindowsTargeting=true", "-getProperty:" + ",".join(properties),
     ]
