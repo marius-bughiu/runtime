@@ -156,6 +156,30 @@ namespace System.Net.Sockets.Tests
             using FileStream exclusive = File.Open(TestFileName, FileMode.Open, FileAccess.Read, FileShare.None);
         }
 
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Windows)]
+        public void NativePacketMemory_CleanupLeavesBufferListOwnershipIntact()
+        {
+            using var memory = new NativeMemoryManager(4);
+            using var args = new SocketAsyncEventArgs { BufferList = new[] { new ArraySegment<byte>(new byte[4]) } };
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var listPins = (MemoryHandle[])typeof(SocketAsyncEventArgs).GetField("_multipleBufferMemoryHandles", Hidden)!.GetValue(args)!;
+            Assert.False(listPins[0].Equals(default(MemoryHandle)));
+
+            var stateField = typeof(SocketAsyncEventArgs).GetField("_sendPacketsState", Hidden)!;
+            object state = Activator.CreateInstance(stateField.FieldType, nonPublic: true)!;
+            stateField.SetValue(args, state);
+            stateField.FieldType.GetField("BufferHandles", Hidden)!.SetValue(state, new[] { memory.Pin() });
+            Assert.True(memory.IsRetained);
+
+            typeof(SocketAsyncEventArgs).GetMethod("FinishOperationSendPackets", Hidden)!.Invoke(args, null);
+
+            Assert.False(memory.IsRetained);
+            Assert.False(listPins[0].Equals(default(MemoryHandle)));
+            args.BufferList = null;
+            Assert.True(listPins[0].Equals(default(MemoryHandle)));
+        }
+
         private sealed class ThrowOnPinMemoryManager : MemoryManager<byte>
         {
             private readonly byte[] _buffer = new byte[1];
