@@ -39,3 +39,26 @@ jobs:
           bash eng/testing/run-focused-net8-backport.sh
           System.Security.Cryptography.Cose net8.0 System.Security.Cryptography.Cose.Tests net8.0
           'FullyQualifiedName~IntegerLabel_RoundTripsThroughDictionary' 4
+  framework:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the net462 library on .NET Framework
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'src/libraries/System.Security.Cryptography.Cose'
+          .\dotnet.cmd build "$project/src/System.Security.Cryptography.Cose.csproj" -c Release -f net462
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $results = Join-Path $env:RUNNER_TEMP 'labels-trx'
+          .\dotnet.cmd test "$project/tests/System.Security.Cryptography.Cose.Tests.csproj" -c Release -f net48 --filter 'FullyQualifiedName~DownlevelStringLabel_UsesTheSeededOrdinalHash' --results-directory "$results" --logger 'trx;LogFileName=labels.trx'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $product = 'artifacts/bin/System.Security.Cryptography.Cose/Release/net462/System.Security.Cryptography.Cose.dll'
+          $loaded = 'artifacts/bin/System.Security.Cryptography.Cose.Tests/Release/net48/System.Security.Cryptography.Cose.dll'
+          if ((Get-FileHash $product).Hash -ne (Get-FileHash $loaded).Hash) { throw 'COSE product DLL mismatch' }
+          [xml]$trx = Get-Content (Join-Path $results 'labels.trx') -Raw
+          $cases = $trx.TestRun.Results.UnitTestResult
+          if ($cases.Count -ne 3 -or @($cases | Where-Object outcome -ne 'Passed').Count) { throw 'All string-label hash cases must pass' }

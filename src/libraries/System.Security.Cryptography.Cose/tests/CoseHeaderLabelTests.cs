@@ -22,11 +22,31 @@ namespace System.Security.Cryptography.Cose.Tests
             };
             var equivalent = new CoseHeaderLabel(value);
             Assert.Equal(value, labels[equivalent]);
+            Assert.Equal(ComputeExpectedHash(BitConverter.GetBytes(value)), equivalent.GetHashCode());
+        }
+
+#if NETFRAMEWORK
+        [Theory]
+        [InlineData("")]
+        [InlineData("kid")]
+        [InlineData("clé")]
+        public void DownlevelStringLabel_UsesTheSeededOrdinalHash(string value)
+        {
+            var label = new CoseHeaderLabel(value);
+            var sameLabel = new CoseHeaderLabel(new string(value.ToCharArray()));
+            var labels = new System.Collections.Generic.Dictionary<CoseHeaderLabel, string> { [label] = value };
+            Assert.Equal(value, labels[sameLabel]);
+            Assert.Equal(ComputeExpectedHash(System.Runtime.InteropServices.MemoryMarshal.AsBytes(value.AsSpan())), sameLabel.GetHashCode());
+        }
+#endif
+
+        private static int ComputeExpectedHash(ReadOnlySpan<byte> bytes)
+        {
             Type marvin = Type.GetType("System.Marvin, System.Security.Cryptography.Cose", throwOnError: true)!;
             ulong seed = (ulong)marvin.GetProperty("DefaultSeed")!.GetValue(null)!;
             var hash = (SeededHash)marvin.GetMethod("ComputeHash32", new[] { typeof(ReadOnlySpan<byte>), typeof(ulong) })!
                 .CreateDelegate(typeof(SeededHash));
-            Assert.Equal(hash(BitConverter.GetBytes(value), seed), equivalent.GetHashCode());
+            return hash(bytes, seed);
         }
 
         [Fact]
