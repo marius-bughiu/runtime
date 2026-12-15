@@ -111,7 +111,8 @@ namespace System.Net.Security
             ref SafeFreeCredentials? credentialsHandle,
             ref SafeDeleteSslContext? context,
             SslAuthenticationOptions sslAuthenticationOptions,
-            out byte[]? outputBuffer)
+            out byte[]? outputBuffer,
+            out bool missingExtension)
         {
             throw new PlatformNotSupportedException();
         }

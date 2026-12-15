@@ -197,6 +197,7 @@ namespace System.Net.Security
                 throw new NotSupportedException(SR.Format(SR.net_io_invalidnestedcall, "write"));
             }
 
+            bool peerDeclinedPostHandshakeAuth = false;
             try
             {
                 if (_buffer.ActiveLength > 0)
@@ -210,8 +211,8 @@ namespace System.Net.Security
                     _isRenego = true;
                 }
 
-
-                SecurityStatusPal status = Renegotiate(out byte[]? nextmsg);
+                SecurityStatusPal status = Renegotiate(out byte[]? nextmsg, out bool missingExtension);
+                peerDeclinedPostHandshakeAuth = missingExtension && GetSslProtocolInternal() == SslProtocols.Tls13;
 
                 if (nextmsg is { Length: > 0 })
                 {
@@ -246,10 +247,10 @@ namespace System.Net.Security
 
                 CompleteHandshake(_sslAuthenticationOptions);
             }
-            catch when (_isRenego)
+            catch when (_isRenego && !peerDeclinedPostHandshakeAuth)
             {
-                // Invalidate only a handshake that actually started. A rejected preflight
-                // or an explicit NoRenegotiation response leaves the original session usable.
+                // A TLS 1.3 peer which omitted the optional extension leaves the original session
+                // usable. Other failures during native negotiation may have changed the context.
                 _handshakeCompleted = false;
                 throw;
             }

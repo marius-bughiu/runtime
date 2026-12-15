@@ -267,6 +267,45 @@ namespace System.Net.Security.Tests
             }
         }
 
+        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.SupportsTls13))]
+        [PlatformSpecific(TestPlatforms.Linux)]
+        public async Task EndpointBinding_DeclinedTls13CertificateRequestKeepsSessionUsable()
+        {
+            using var timeout = new CancellationTokenSource(TestConfiguration.PassingTestTimeout);
+            (SslStream client, SslStream server) = TestHelper.GetConnectedSslStreams();
+            using (client)
+            using (server)
+            {
+                var clientOptions = new SslClientAuthenticationOptions
+                {
+                    TargetHost = "localhost",
+                    EnabledSslProtocols = SslProtocols.Tls13,
+                    RemoteCertificateValidationCallback = (_, peer, _, _) => TestConfiguration.ServerCertificate.Equals(peer),
+                };
+                var serverOptions = new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = TestConfiguration.ServerCertificate,
+                    EnabledSslProtocols = SslProtocols.Tls13,
+                };
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync(clientOptions, timeout.Token),
+                    server.AuthenticateAsServerAsync(serverOptions, timeout.Token));
+                await TestHelper.PingPong(client, server, timeout.Token);
+                byte[] originalBinding = ReadEndpointBinding(server);
+
+                // Without a client certificate or selection callback the Linux client does not
+                // advertise post-handshake authentication. OpenSSL rejects the local request.
+                Exception error = await Record.ExceptionAsync(() => server.NegotiateClientCertificateAsync(timeout.Token));
+                Assert.NotNull(error);
+                Assert.True(error is CryptographicException || error.GetType().FullName == "Interop+OpenSsl+SslException", error.ToString());
+                Assert.True(server.IsAuthenticated);
+                Assert.Null(server.RemoteCertificate);
+                Assert.Equal(originalBinding, ReadEndpointBinding(server));
+                Assert.Equal(originalBinding, ReadEndpointBinding(client));
+                await TestHelper.PingPong(server, client, timeout.Token);
+            }
+        }
+
         [ConditionalFact(typeof(TestConfiguration), nameof(TestConfiguration.SupportsRenegotiation))]
         [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.Windows)]
         public async Task EndpointBinding_CancelledNegotiationInvalidatesBinding()

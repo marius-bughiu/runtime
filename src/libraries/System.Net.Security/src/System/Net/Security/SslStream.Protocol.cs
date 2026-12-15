@@ -954,7 +954,7 @@ namespace System.Net.Security
             return status;
         }
 
-        internal SecurityStatusPal Renegotiate(out byte[]? output)
+        internal SecurityStatusPal Renegotiate(out byte[]? output, out bool missingExtension)
         {
             Debug.Assert(_securityContext != null);
 
@@ -962,7 +962,8 @@ namespace System.Net.Security
                                       ref _credentialsHandle!,
                                       ref _securityContext,
                                       _sslAuthenticationOptions,
-                                      out output);
+                                      out output,
+                                      out missingExtension);
         }
 
         /*++
