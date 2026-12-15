@@ -13,12 +13,10 @@ def main():
     windows = os.name == "nt"
     wrapper = Path("dotnet.cmd" if windows else "dotnet.sh").resolve()
     subprocess.run([str(wrapper), "--version"], check=True)
-    sdk_dir = Path("artifacts/toolset/sdk.txt").read_text().strip() if windows else ".dotnet"
-    dotnet = Path(sdk_dir, "dotnet.exe" if windows else "dotnet").resolve()
     project = Path("src/libraries", library, "src", library + ".csproj")
     properties = ["PackageId", "PackageVersion", "AssemblyName", "AssemblyVersion", "TargetFrameworks"]
     command = [
-        str(dotnet), "msbuild", str(project), "-nologo", "-p:Configuration=Release",
+        str(wrapper), "msbuild", str(project), "-nologo", "-p:Configuration=Release",
         "-p:StabilizePackageVersion=true", "-p:SuppressFinalPackageVersion=false",
         "-p:EnableWindowsTargeting=true", "-getProperty:" + ",".join(properties),
     ]

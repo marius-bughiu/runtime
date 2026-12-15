@@ -44,4 +44,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $testHost = $sdk
           .\dotnet.cmd test src/libraries/System.Net.Http.WinHttpHandler/tests/UnitTests/System.Net.Http.WinHttpHandler.Unit.Tests.csproj @props "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~AnonymousRedirect_'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\dotnet.cmd test src/libraries/System.Net.Http.WinHttpHandler/tests/FunctionalTests/System.Net.Http.WinHttpHandler.Functional.Tests.csproj @props "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~AnonymousRedirect_ClearsHeadersOnAnUnsentNativeRequest'
           exit $LASTEXITCODE
