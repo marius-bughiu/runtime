@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Security.Authentication.ExtendedProtection;
@@ -17,6 +18,19 @@ namespace System.Net.Security.Tests
 
     public class TransportContextTest
     {
+        [Fact]
+        public void EndpointBinding_RecognizesAnonymousCipherSuites()
+        {
+            // Validate the negotiated-suite guard independently of platform TLS policy.
+            MethodInfo classify = typeof(SslStream).GetMethod("IsAnonymousCipherSuite", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.NotNull(classify);
+            foreach (TlsCipherSuite suite in Enum.GetValues<TlsCipherSuite>())
+            {
+                bool anonymous = suite.ToString().Contains("_anon_", StringComparison.Ordinal);
+                Assert.Equal(anonymous, (bool)classify.Invoke(null, new object[] { suite }));
+            }
+        }
+
         [Fact]
         [ActiveIssue("https://github.com/dotnet/runtime/issues/68206", TestPlatforms.Android)]
         public async Task TransportContext_ConnectToServerWithSsl_GetExpectedChannelBindings()

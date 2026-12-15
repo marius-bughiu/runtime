@@ -46,7 +46,7 @@ jobs:
           import sys
           import xml.etree.ElementTree as ET
           results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
-          expected = {"EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream", "EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal"}
+          expected = {"EndpointBinding_RecognizesAnonymousCipherSuites", "EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream", "EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal"}
           assert {r.get("testName").rsplit(".", 1)[-1] for r in results} == expected
           assert len(results) == len(expected)
           for result in results:
