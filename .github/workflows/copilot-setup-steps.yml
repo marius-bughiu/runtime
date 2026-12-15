@@ -36,6 +36,10 @@ jobs:
             rm libmsquic*
           else
             # The .NET 8 checkout uses the earlier native build layout.
+            # Newer Ubuntu images omit the optional alias map passed to localedef by .NET 8.
+            if [[ ! -e /usr/share/locale/locale.alias ]]; then
+              sudo install -D -m 644 /dev/null /usr/share/locale/locale.alias
+            fi
             sudo ./eng/install-native-dependencies.sh linux
             sudo apt-get install -y lld ninja-build python-is-python3 unzip
           fi
