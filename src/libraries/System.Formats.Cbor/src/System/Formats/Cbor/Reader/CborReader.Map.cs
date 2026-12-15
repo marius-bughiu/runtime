@@ -202,9 +202,6 @@ namespace System.Formats.Cbor
             {
                 return;
             }
-#else
-            // Older targets cannot query capacity. Compact sparse sets before retaining them.
-            allocation.TrimExcess();
 #endif
             _pooledKeyEncodingRangeAllocations ??= new Stack<HashSet<(int Offset, int Length)>>();
             _pooledKeyEncodingRangeAllocations.Push(allocation);

@@ -442,7 +442,14 @@ namespace System.Formats.Cbor
             if (_keyEncodingRanges != null && _itemsRead > checkpoint.ItemsRead)
             {
                 int checkpointOffset = checkpoint.Offset;
+                bool wasOversized = _keyEncodingRanges.Count > MaxRetainedKeyEncodingRangeCount;
                 _keyEncodingRanges.RemoveWhere(key => key.Offset >= checkpointOffset);
+                if (wasOversized && _keyEncodingRanges.Count <= MaxRetainedKeyEncodingRangeCount)
+                {
+                    // Older targets cannot query capacity when returning a set to the pool.
+                    // Compact only when rollback makes an oversized set eligible for reuse.
+                    _keyEncodingRanges.TrimExcess();
+                }
             }
 
             _offset = checkpoint.Offset;
