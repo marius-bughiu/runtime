@@ -63,6 +63,33 @@ namespace System.IO.Compression.Tests
         }
 
         [Theory]
+        [InlineData(true, true, true, true)]
+        [InlineData(false, true, false, true)]
+        [InlineData(true, false, true, false)]
+        [InlineData(false, false, false, true)]
+        public static void Zip64ExtendedFields_ReadOnlyTheRequestedValues(bool size, bool compressed, bool offset, bool disk)
+        {
+            using var storage = new MemoryStream();
+            using (var writer = new BinaryWriter(storage, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write((ushort)1); // ZIP64 extended information.
+                writer.Write((ushort)(3 * sizeof(long) + sizeof(uint)));
+                writer.Write(42L);
+                writer.Write(23L);
+                writer.Write(17L);
+                writer.Write(70_000u);
+            }
+
+            storage.Position = 0;
+            Type type = Zip64FieldType;
+            object block = type.GetMethod("GetJustZip64Block")!.Invoke(null, new object[] { storage, size, compressed, offset, disk })!;
+            Assert.Equal(size ? (long?)42 : null, (long?)type.GetProperty("UncompressedSize")!.GetValue(block));
+            Assert.Equal(compressed ? (long?)23 : null, (long?)type.GetProperty("CompressedSize")!.GetValue(block));
+            Assert.Equal(offset ? (long?)17 : null, (long?)type.GetProperty("LocalHeaderOffset")!.GetValue(block));
+            Assert.Equal(disk ? (uint?)70_000 : null, (uint?)type.GetProperty("StartDiskNumber")!.GetValue(block));
+        }
+
+        [Theory]
         [InlineData(0, 5L, 7L, 5L)]
         [InlineData(0, 7L, 5L, 5L)]
         [InlineData(0, 7L, 0L, 0L)]
