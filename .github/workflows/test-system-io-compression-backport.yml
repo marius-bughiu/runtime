@@ -28,4 +28,4 @@ jobs:
         run: >-
           bash eng/testing/run-focused-net8-backport.sh
           System.IO.Compression net8.0-unix System.IO.Compression.Tests net8.0-unix
-          'FullyQualifiedName~StoredEntry_StopsAtDeclaredLength|FullyQualifiedName~CompressedDataLength_RespectsCompressionMethod|FullyQualifiedName~Zip64SingleField_ReadsOrdinaryValue' 11
+          'FullyQualifiedName~StoredEntry_StopsAtDeclaredLength|FullyQualifiedName~CompressedDataLength_RespectsCompressionMethod|FullyQualifiedName~Zip64SingleField_' 14

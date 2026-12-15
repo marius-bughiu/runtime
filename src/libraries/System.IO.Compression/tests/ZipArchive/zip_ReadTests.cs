@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -9,6 +11,32 @@ namespace System.IO.Compression.Tests
 {
     public class zip_ReadTests : ZipFileTestBase
     {
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties |
+            DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods |
+            DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+        private static Type Zip64FieldType => Type.GetType("System.IO.Compression.Zip64ExtraField, System.IO.Compression", throwOnError: true)!;
+
+        private sealed class OutOfRangeFieldReader : BinaryReader
+        {
+            public OutOfRangeFieldReader() : base(Stream.Null) { }
+            public override long ReadInt64() => -1;
+        }
+
+        [Theory]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, true)]
+        public static void Zip64SingleField_RejectsAnUnrepresentableNumericValue(bool size, bool compressed, bool offset)
+        {
+            // Supply a typed result directly to each field reader. No archive bytes are needed.
+            using var reader = new OutOfRangeFieldReader();
+            object block = Activator.CreateInstance(Zip64FieldType)!;
+            MethodInfo read = Zip64FieldType.GetMethod("ReadFields", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var failure = Assert.Throws<TargetInvocationException>(() =>
+                read.Invoke(block, new object[] { reader, (ushort)sizeof(long), size, compressed, offset, false }));
+            Assert.IsType<InvalidDataException>(failure.InnerException);
+        }
+
         [Theory]
         [InlineData(true, false, false, "UncompressedSize")]
         [InlineData(false, true, false, "CompressedSize")]
@@ -24,7 +52,7 @@ namespace System.IO.Compression.Tests
             }
 
             storage.Position = 0;
-            Type type = typeof(ZipArchive).Assembly.GetType("System.IO.Compression.Zip64ExtraField", throwOnError: true)!;
+            Type type = Zip64FieldType;
             object block = type.GetMethod("GetJustZip64Block")!.Invoke(null, new object[] { storage, size, compressed, offset, false })!;
             Assert.Equal(42L, (long)type.GetProperty(property)!.GetValue(block)!);
         }
