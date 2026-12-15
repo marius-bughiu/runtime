@@ -13,8 +13,14 @@ umask 077
 # Generate one ordinary, issuer-signed GOOD response for all return-code cases.
 openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj '/CN=OCSP test CA' \
     -keyout ca.key -out ca.pem -addext 'basicConstraints=critical,CA:TRUE' \
-    -addext 'keyUsage=critical,keyCertSign,cRLSign,digitalSignature' 2>ca.log
-openssl req -new -newkey rsa:2048 -nodes -subj '/CN=leaf' -keyout leaf.key -out leaf.csr 2>leaf.log
+    -addext 'keyUsage=critical,keyCertSign,cRLSign,digitalSignature' 2>ca.log || {
+    cat ca.log >&2
+    exit 1
+}
+openssl req -new -newkey rsa:2048 -nodes -subj '/CN=leaf' -keyout leaf.key -out leaf.csr 2>leaf.log || {
+    cat leaf.log >&2
+    exit 1
+}
 openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -set_serial 2 -days 2 -out leaf.pem
 printf 'V\t%s\t\t02\tunknown\t/CN=leaf\n' "$(date -u -d '+2 days' +%y%m%d%H%M%SZ)" >index
 openssl ocsp -index index -rsigner ca.pem -rkey ca.key -CA ca.pem -issuer ca.pem -cert leaf.pem \
