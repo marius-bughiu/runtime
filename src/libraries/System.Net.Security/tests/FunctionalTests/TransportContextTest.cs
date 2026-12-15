@@ -72,6 +72,49 @@ namespace System.Net.Security.Tests
 
         [Fact]
         [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        public async Task EndpointBinding_OmitsBindingForAnonymousSuiteMetadata()
+        {
+            (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
+            using (clientStream)
+            using (serverStream)
+            using (var client = new SslStream(clientStream, false, (_, cert, _, _) => TestConfiguration.ServerCertificate.Equals(cert)))
+            using (var server = new SslStream(serverStream))
+            {
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync("localhost"),
+                    server.AuthenticateAsServerAsync(TestConfiguration.ServerCertificate));
+
+                // Keep the platform's TLS policy intact. Only substitute the managed suite
+                // metadata during a synchronous binding query on each idle test stream.
+                FieldInfo info = typeof(SslStream).GetField("_connectionInfo", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.NotNull(info);
+                PropertyInfo suite = info.FieldType.GetProperty(nameof(TlsCipherSuite));
+                Assert.NotNull(suite);
+                foreach (SslStream stream in new[] { client, server })
+                {
+                    byte[] expected = ReadEndpointBinding(stream);
+                    object original = info.GetValue(stream);
+                    object simulated = info.GetValue(stream);
+                    suite.SetValue(simulated, TlsCipherSuite.TLS_DH_anon_WITH_AES_128_GCM_SHA256);
+                    try
+                    {
+                        info.SetValue(stream, simulated);
+                        Assert.Equal(TlsCipherSuite.TLS_DH_anon_WITH_AES_128_GCM_SHA256, stream.NegotiatedCipherSuite);
+                        using ChannelBinding binding = stream.TransportContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+                        Assert.Null(binding);
+                    }
+                    finally
+                    {
+                        info.SetValue(stream, original);
+                    }
+
+                    Assert.Equal(expected, ReadEndpointBinding(stream));
+                }
+            }
+        }
+
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
         public async Task EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal()
         {
             using X509Certificate2 serverCertificate = Configuration.Certificates.GetServerCertificate();
