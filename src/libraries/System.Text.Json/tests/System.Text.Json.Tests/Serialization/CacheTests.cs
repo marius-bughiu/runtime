@@ -22,9 +22,35 @@ namespace System.Text.Json.Serialization.Tests
         [InlineData(257, false, true)]
         public static void UnmappedPropertyCache_HonorsLengthBoundary(int length, bool shouldCache, bool constructorParameter)
         {
-            var options = new JsonSerializerOptions();
             string name = new string('n', length);
-            string json = "{\"" + name + "\":1}";
+            AssertUnmappedCache(name, "\"" + name + "\"", shouldCache, constructorParameter);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public static void UnmappedPropertyCache_HonorsDecodedUtf8Length(bool constructorParameter, bool escapeName)
+        {
+            foreach (int utf8Length in new[] { 256, 257 })
+            {
+                string name = new string('é', 128) + (utf8Length == 257 ? "a" : string.Empty);
+                Assert.Equal(utf8Length, Encoding.UTF8.GetByteCount(name));
+                string jsonName = escapeName ? JsonSerializer.Serialize(name) : "\"" + name + "\"";
+                if (escapeName)
+                {
+                    Assert.Contains("\\u", jsonName);
+                }
+
+                AssertUnmappedCache(name, jsonName, utf8Length == 256, constructorParameter);
+            }
+        }
+
+        private static void AssertUnmappedCache(string name, string jsonName, bool shouldCache, bool constructorParameter)
+        {
+            var options = new JsonSerializerOptions();
+            string json = "{" + jsonName + ":1}";
             Type model = constructorParameter ? typeof(ParameterizedCacheModel) : typeof(CacheBoundaryModel);
             Assert.NotNull(JsonSerializer.Deserialize(json, model, options));
             var typeInfo = options.GetTypeInfo(model);

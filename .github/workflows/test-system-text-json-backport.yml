@@ -28,4 +28,4 @@ jobs:
         run: >-
           bash eng/testing/run-focused-net8-backport.sh
           System.Text.Json net8.0 System.Text.Json.Tests/System.Text.Json.Tests net8.0
-          'FullyQualifiedName~UnmappedPropertyCache_HonorsLengthBoundary|FullyQualifiedName~FlagsNameCache_HonorsLengthBoundary' 6
+          'FullyQualifiedName~UnmappedPropertyCache_|FullyQualifiedName~FlagsNameCache_HonorsLengthBoundary' 10
