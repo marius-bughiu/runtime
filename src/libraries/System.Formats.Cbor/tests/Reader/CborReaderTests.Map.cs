@@ -31,7 +31,6 @@ namespace System.Formats.Cbor.Tests
             Assert.Equal(retain, typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader) is not null);
         }
 
-#if NETCOREAPP
         [Theory]
         [InlineData(12, 4, false)]
         [InlineData(10_001, 4, true)]
@@ -39,7 +38,7 @@ namespace System.Formats.Cbor.Tests
         {
             var keys = new System.Collections.Generic.HashSet<(int, int)>();
             for (int i = 0; i < count; i++) keys.Add((i, 1));
-            int before = keys.EnsureCapacity(0);
+            int before = GetCapacity(keys);
             const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
             typeof(CborReader).GetMethod("RemoveKeyEncodingRangesAfterCheckpoint", Hidden)!
                 .Invoke(null, new object[] { keys, checkpoint });
@@ -48,11 +47,29 @@ namespace System.Formats.Cbor.Tests
             Assert.False(keys.Add((0, 1))); // A key before the checkpoint still participates in duplicate detection.
             Assert.True(keys.Add((checkpoint, 1)));
             if (compact)
-                Assert.InRange(keys.EnsureCapacity(0), checkpoint, 10_000);
+            {
+                Assert.InRange(GetCapacity(keys), checkpoint, 10_000);
+            }
             else
-                Assert.Equal(before, keys.EnsureCapacity(0));
+            {
+                Assert.Equal(before, GetCapacity(keys));
+            }
+
+            static int GetCapacity(System.Collections.Generic.HashSet<(int, int)> set)
+            {
+#if NETCOREAPP
+                return set.EnsureCapacity(0);
+#else
+                // The framework HashSet exposes no public capacity query.
+                var buckets = typeof(System.Collections.Generic.HashSet<(int, int)>)
+                    .GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .Single(field => field.FieldType == typeof(int[]));
+                return ((int[])buckets.GetValue(set)!).Length;
+#endif
+            }
         }
 
+#if NETCOREAPP
         [Fact]
         public static void MapKeyPool_DropsSparseSetWithOversizedCapacity()
         {

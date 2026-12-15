@@ -35,3 +35,26 @@ jobs:
           bash eng/testing/run-focused-net8-backport.sh
           System.Formats.Cbor net8.0 System.Formats.Cbor.Tests net8.0
           'FullyQualifiedName~MapKeyPool_' 7
+  framework:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the net462 library on .NET Framework
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'src/libraries/System.Formats.Cbor'
+          .\dotnet.cmd build "$project/src/System.Formats.Cbor.csproj" -c Release -f net462
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $results = Join-Path $env:RUNNER_TEMP 'rollback-trx'
+          .\dotnet.cmd test "$project/tests/System.Formats.Cbor.Tests.csproj" -c Release -f net48 --filter 'FullyQualifiedName~MapKeyPool_RollbackPreservesSurvivors' --results-directory "$results" --logger 'trx;LogFileName=rollback.trx'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $product = 'artifacts/bin/System.Formats.Cbor/Release/net462/System.Formats.Cbor.dll'
+          $loaded = 'artifacts/bin/System.Formats.Cbor.Tests/Release/net48/System.Formats.Cbor.dll'
+          if ((Get-FileHash $product).Hash -ne (Get-FileHash $loaded).Hash) { throw 'CBOR product DLL mismatch' }
+          [xml]$trx = Get-Content (Join-Path $results 'rollback.trx') -Raw
+          $cases = $trx.TestRun.Results.UnitTestResult
+          if ($cases.Count -ne 2 -or @($cases | Where-Object outcome -ne 'Passed').Count) { throw 'Both rollback cases must pass' }
