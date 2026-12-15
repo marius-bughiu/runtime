@@ -1,5 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $env:DotNetUseShippingVersions = 'true'
+$env:DisableSourceLink = 'false'
+$env:EnableSourceControlManagerQueries = 'true'
 $stage = $env:RELEASE_STAGE
 if (-not [IO.Path]::IsPathFullyQualified($stage) -or -not (Test-Path -LiteralPath $stage -PathType Container) -or @(Get-ChildItem -Force $stage).Count) {
     throw 'Set RELEASE_STAGE to an empty absolute directory.'

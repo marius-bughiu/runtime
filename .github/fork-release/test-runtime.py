@@ -10,6 +10,10 @@ def main():
     root = Path.cwd()
     runtime = Path(sys.argv[1]).resolve()
     version = sys.argv[2]
+    sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    stamp = runtime / 'shared' / 'Microsoft.NETCore.App' / version / '.version'
+    if stamp.read_text(encoding='utf-8-sig').splitlines()[:2] != [sha, version]:
+        raise ValueError(f'The runtime archive did not record the checked-out source {sha} and product {version}')
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         project = work / "RuntimeProbe.csproj"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export DotNetUseShippingVersions=true
+export DotNetUseShippingVersions=true DisableSourceLink=false EnableSourceControlManagerQueries=true
 
 cd "$(git rev-parse --show-toplevel)"
 stage=${RELEASE_STAGE:?Set RELEASE_STAGE to an empty absolute directory}
