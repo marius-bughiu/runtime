@@ -1,0 +1,49 @@
+name: Test System.Net.Sockets on Windows
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - 'src/libraries/System.Net.Sockets/**'
+      - '.github/workflows/socket-packet-pins.yml'
+  push:
+    branches: [release/8.0]
+    paths:
+      - 'src/libraries/System.Net.Sockets/**'
+      - '.github/workflows/socket-packet-pins.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the Windows implementation and run the focused regression
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\dotnet.cmd --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sdk = (Get-Content artifacts/toolset/sdk.txt -Raw).Trim()
+          $version = (& "$sdk/dotnet.exe" --list-runtimes | ForEach-Object {
+            if ($_ -match '^Microsoft\.NETCore\.App (8\.0\.\d+) ') { [version]$Matches[1] }
+          } | Sort-Object -Descending | Select-Object -First 1).ToString()
+          $refs = "$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/"
+          $props = @('-c', 'Release', '-f', 'net8.0-windows', '-p:UseLocalTargetingRuntimePack=false', "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
+          .\dotnet.cmd build src/libraries/System.Net.Sockets/src/System.Net.Sockets.csproj @props
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $testHost = "$env:RUNNER_TEMP/socket-packet-host"
+          New-Item "$testHost/shared/Microsoft.NETCore.App" -ItemType Directory -Force | Out-Null
+          Copy-Item "$sdk/dotnet.exe" $testHost
+          Copy-Item "$sdk/host" $testHost -Recurse
+          Copy-Item "$sdk/shared/Microsoft.NETCore.App/$version" "$testHost/shared/Microsoft.NETCore.App/" -Recurse
+          $built = 'artifacts/bin/System.Net.Sockets/Release/net8.0-windows/System.Net.Sockets.dll'
+          $loaded = "$testHost/shared/Microsoft.NETCore.App/$version/System.Net.Sockets.dll"
+          Copy-Item $built $loaded -Force
+          if ((Get-FileHash $built).Hash -ne (Get-FileHash $loaded).Hash) { throw 'Sockets product DLL mismatch' }
+          & "$sdk/dotnet.exe" test src/libraries/System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj @props "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~NativePacketMemory_|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_File_Success|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_FileStream_Success|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_FileStreamIsReleasedOnError'
+          exit $LASTEXITCODE
