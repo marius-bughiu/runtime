@@ -5,7 +5,7 @@ on:
       operation:
         description: Validate packaging or build a publishable product candidate
         type: choice
-        options: [validate, build]
+        options: [validate, build, preview-build, preview-apphosts]
         default: validate
 permissions:
   contents: read
@@ -15,11 +15,16 @@ jobs:
     steps:
       - name: Require this fork’s servicing branch
         env:
+          OPERATION: ${{ inputs.operation }}
           BRANCH: release/8.0
           REPOSITORY: marius-bughiu/runtime
         run: |
           test "$GITHUB_REPOSITORY" = "$REPOSITORY"
-          test "$GITHUB_REF" = "refs/heads/$BRANCH"
+          if [[ "$OPERATION" == preview-build || "$OPERATION" == preview-apphosts ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/servicing/"* || "$GITHUB_REF" == "refs/heads/$BRANCH" ]]
+          else
+            test "$GITHUB_REF" = "refs/heads/$BRANCH"
+          fi
       - name: Check out component build scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +63,7 @@ jobs:
           FORK_VALIDATION_SDK_MAJOR: '8'
         run: python3 tooling/.github/fork-release/test_packages.py
   build:
-    if: inputs.operation == 'build'
+    if: inputs.operation == 'build' || inputs.operation == 'preview-build'
     needs: verify
     runs-on: ubuntu-22.04
     timeout-minutes: 360
@@ -79,16 +84,79 @@ jobs:
           echo "path=$stage" >> "$GITHUB_OUTPUT"
       - name: Install native runtime build dependencies
         run: |
+          # This hosted runner has no use for the preinstalled Android and Haskell toolchains.
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h "$GITHUB_WORKSPACE"
           sudo ./eng/install-native-dependencies.sh linux
           sudo apt-get install -y lld ninja-build python-is-python3 unzip
       - name: Build and verify Linux x64 artifacts
         shell: bash
         run: bash .github/fork-release/build.sh
+      - name: Inspect source-built NuGet and assembly identities
+        shell: pwsh
+        run: ./.github/fork-release/verify-packs.ps1 (Join-Path $env:RELEASE_STAGE 'packages')
       - name: Save candidate from this build attempt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-input-${{ github.run_attempt }}
           path: ${{ steps.stage.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  windows:
+    if: inputs.operation == 'build' || inputs.operation == 'preview-build'
+    needs: verify
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - name: Check out the exact runtime commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build Windows runtime and installer inputs
+        shell: pwsh
+        run: |
+          $env:RELEASE_STAGE = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'windows-runtime-stage')).FullName
+          & .github/fork-release/build-windows.ps1
+      - name: Inspect built SDK dependency package identities
+        shell: pwsh
+        run: ./.github/fork-release/verify-packs.ps1 (Join-Path $env:RUNNER_TEMP 'windows-runtime-stage/packages')
+      - name: Store the Windows SDK composition inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-win-x64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-runtime-stage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  alternate-apphosts:
+    if: inputs.operation == 'build' || inputs.operation == 'preview-apphosts'
+    needs: verify
+    runs-on: windows-2022
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, arm64]
+    steps:
+      - name: Check out the exact runtime commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build the alternate apphost from source
+        shell: pwsh
+        env:
+          APPHOST_ARCH: ${{ matrix.arch }}
+        run: |
+          $env:RELEASE_STAGE = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'apphost-stage')).FullName
+          & ./.github/fork-release/build-apphost.ps1 $env:APPHOST_ARCH
+      - name: Store the cross-target SDK inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-apphost-win-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apphost-stage
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

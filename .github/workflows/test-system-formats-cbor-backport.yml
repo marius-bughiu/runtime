@@ -29,7 +29,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the stable package and assembly versions on every target
-        run: python eng/testing/verify-servicing-package.py System.Formats.Cbor 8.0.116 8.0.0.2
+        run: python eng/testing/verify-servicing-package.py System.Formats.Cbor 8.0.1160 8.0.0.2
       - name: Build and verify the .NET 8 source
         run: >-
           bash eng/testing/run-focused-net8-backport.sh
