@@ -5,6 +5,10 @@ on:
     paths:
       - 'src/libraries/Common/src/System/Net/Security/KerberosPacLogonInfo.cs'
       - 'src/libraries/Common/src/Interop/Unix/System.Net.Security.Native/**'
+      - 'src/libraries/Common/tests/System/Net/Security/Kerberos/**'
+      - 'src/libraries/Common/tests/System/Net/Capability.Security.*.cs'
+      - 'src/native/libs/Common/pal_config.h.in'
+      - 'global.json'
       - 'src/libraries/System.Net.Security/**'
       - 'src/native/libs/System.Net.Security.Native/**'
       - 'src/native/libs/configure.cmake'
@@ -14,6 +18,10 @@ on:
     paths:
       - 'src/libraries/Common/src/System/Net/Security/KerberosPacLogonInfo.cs'
       - 'src/libraries/Common/src/Interop/Unix/System.Net.Security.Native/**'
+      - 'src/libraries/Common/tests/System/Net/Security/Kerberos/**'
+      - 'src/libraries/Common/tests/System/Net/Capability.Security.*.cs'
+      - 'src/native/libs/Common/pal_config.h.in'
+      - 'global.json'
       - 'src/libraries/System.Net.Security/**'
       - 'src/native/libs/System.Net.Security.Native/**'
       - 'src/native/libs/configure.cmake'
@@ -42,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           ./dotnet.sh --version
-          sdk=$(dirname "$(realpath .dotnet/dotnet)")
+          sdk=$(./dotnet.sh msbuild src/libraries/System.Net.Security/src/System.Net.Security.csproj -nologo -getProperty:NetCoreRoot)
           version=$("$sdk/dotnet" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8\.0\.[0-9]+$/ { print $2 }' | sort -V | tail -1)
           test -n "$version"
           host="$RUNNER_TEMP/kerberos-testhost"
