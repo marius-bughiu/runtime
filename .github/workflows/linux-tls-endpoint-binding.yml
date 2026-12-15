@@ -1,0 +1,108 @@
+name: TLS endpoint channel binding
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - src/libraries/Common/src/Interop/Unix/System.Security.Cryptography.Native/Interop.OpenSsl.cs
+      - src/libraries/System.Net.Security/src/System/Net/Security/**
+      - src/libraries/System.Net.Security/src/System.Net.Security.csproj
+      - src/libraries/Common/src/System/Security/Cryptography/Asn1/AlgorithmIdentifierAsn.*.cs
+      - src/libraries/Common/src/System/Security/Cryptography/Asn1/PssParamsAsn.xml.cs
+      - src/libraries/System.Net.Security/tests/FunctionalTests/TransportContextTest.cs
+      - .github/workflows/linux-tls-endpoint-binding.yml
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the submitted test against the Linux implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOTNET_INSTALL_DIR="$PWD/.dotnet"
+          ./dotnet.sh --version
+          sdk="$DOTNET_INSTALL_DIR"
+          version=$("$sdk/dotnet" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8[.]0[.]/ {print $2}' | sort -V | tail -1)
+          test -n "$version"
+          pack=$(find "$sdk/packs/Microsoft.NETCore.App.Ref" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^8[.]0[.][0-9]+$' | sort -V | tail -1)
+          refs="$sdk/packs/Microsoft.NETCore.App.Ref/$pack/ref/net8.0/"
+          test -f "$refs/System.Runtime.dll"
+          host="$RUNNER_TEMP/fork-testhost"
+          mkdir -p "$host/shared/Microsoft.NETCore.App"
+          cp -a "$sdk/dotnet" "$sdk/host" "$host/"
+          cp -a "$sdk/shared/Microsoft.NETCore.App/$version" "$host/shared/Microsoft.NETCore.App/"
+          props=(-p:UseLocalTargetingRuntimePack=false "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
+          ./dotnet.sh build src/libraries/System.Net.Security/src/System.Net.Security.csproj \
+            -c Release -f net8.0-linux "${props[@]}"
+          built=artifacts/bin/System.Net.Security/Release/net8.0-linux/System.Net.Security.dll
+          library=System.Net.Security.dll
+          install -m 644 "$built" "$host/shared/Microsoft.NETCore.App/$version/$library"
+          cmp "$built" "$host/shared/Microsoft.NETCore.App/$version/$library"
+          ./dotnet.sh test src/libraries/System.Net.Security/tests/FunctionalTests/System.Net.Security.Tests.csproj \
+            -c Release -f net8.0-unix "${props[@]}" "-p:NetCoreAppCurrentTestHostPath=$host/" \
+            --filter 'FullyQualifiedName~TransportContextTest.EndpointBinding_' \
+            --logger 'trx;LogFileName=regression.trx' --results-directory "$RUNNER_TEMP/results"
+          python3 - "$RUNNER_TEMP/results/regression.trx" <<'PYTHON'
+          import sys
+          import xml.etree.ElementTree as ET
+          results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          expected = {"EndpointBinding_DeclinedTls13CertificateRequestKeepsSessionUsable", "EndpointBinding_FailedPeerValidationInvalidatesBinding", "EndpointBinding_CancelledNegotiationInvalidatesBinding", "EndpointBinding_UnavailableDuringClientCertificateNegotiation", "EndpointBinding_UpgradesDefaultPssHashToSha256", "EndpointBinding_UnavailableForMultiplePssHashes", "EndpointBinding_UsesRsaPssSignatureHash", "EndpointBinding_RequiresAuthenticatedStream", "EndpointBinding_RecognizesAnonymousCipherSuites", "EndpointBinding_OmitsBindingForAnonymousSuiteMetadata", "EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream", "EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal"}
+          assert {r.get("testName").rsplit(".", 1)[-1] for r in results} == expected
+          assert len(results) == len(expected)
+          for result in results:
+              assert result.get("outcome") == "Passed", result.attrib
+              print("Verified", result.get("testName"))
+          PYTHON
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the endpoint tests with the Windows SSPI implementation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\dotnet.cmd --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sdk = (Get-Content artifacts/toolset/sdk.txt -Raw).Trim()
+          function Find-Net8Directory([string]$root, [string]$asset) {
+            $folder = Get-ChildItem -LiteralPath $root -Directory |
+              Where-Object { $_.Name -match '^8\.0\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName $asset) -PathType Leaf) } |
+              Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+            if (!$folder) { throw "Missing .NET 8 asset $asset in $root" }
+            return $folder
+          }
+          $runtime = Find-Net8Directory "$sdk/shared/Microsoft.NETCore.App" "coreclr.dll"
+          $pack = Find-Net8Directory "$sdk/packs/Microsoft.NETCore.App.Ref" "ref/net8.0/System.Runtime.dll"
+          $props = @('-c', 'Release', '-f', 'net8.0-windows', '-p:UseLocalTargetingRuntimePack=false',
+            "-p:MicrosoftNetCoreAppRefPackRefDir=$($pack.FullName)/ref/net8.0/")
+          & "$sdk/dotnet.exe" build src/libraries/System.Net.Security/src/System.Net.Security.csproj @props
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $testHost = "$env:RUNNER_TEMP/tls-host"
+          New-Item "$testHost/shared/Microsoft.NETCore.App" -ItemType Directory -Force | Out-Null
+          Copy-Item "$sdk/dotnet.exe" $testHost
+          Copy-Item "$sdk/host" $testHost -Recurse
+          Copy-Item $runtime.FullName "$testHost/shared/Microsoft.NETCore.App/" -Recurse
+          $built = 'artifacts/bin/System.Net.Security/Release/net8.0-windows/System.Net.Security.dll'
+          $loaded = "$testHost/shared/Microsoft.NETCore.App/$($runtime.Name)/System.Net.Security.dll"
+          Copy-Item $built $loaded -Force
+          if ((Get-FileHash $built).Hash -ne (Get-FileHash $loaded).Hash) { throw 'TLS product DLL mismatch' }
+          & "$sdk/dotnet.exe" test src/libraries/System.Net.Security/tests/FunctionalTests/System.Net.Security.Tests.csproj @props `
+            "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~TransportContextTest.EndpointBinding_&FullyQualifiedName!~EndpointBinding_DeclinedTls13CertificateRequestKeepsSessionUsable&FullyQualifiedName!~EndpointBinding_FailedPeerValidationInvalidatesBinding&FullyQualifiedName!~EndpointBinding_UsesRsaPssSignatureHash&FullyQualifiedName!~EndpointBinding_UnavailableForMultiplePssHashes&FullyQualifiedName!~EndpointBinding_UpgradesDefaultPssHashToSha256' `
+            --logger 'trx;LogFileName=regression.trx' --results-directory "$env:RUNNER_TEMP/results"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [xml]$trx = Get-Content "$env:RUNNER_TEMP/results/regression.trx" -Raw
+          $cases = @($trx.TestRun.Results.UnitTestResult)
+          $expected = @('EndpointBinding_CancelledNegotiationInvalidatesBinding', 'EndpointBinding_UnavailableDuringClientCertificateNegotiation', 'EndpointBinding_RequiresAuthenticatedStream', 'EndpointBinding_RecognizesAnonymousCipherSuites', 'EndpointBinding_OmitsBindingForAnonymousSuiteMetadata',
+            'EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream', 'EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal')
+          $passed = @($cases | Where-Object outcome -eq 'Passed' | ForEach-Object { $_.testName.Split('.')[-1] })
+          if ($cases.Count -ne $expected.Count -or (Compare-Object $expected $passed)) { throw "Unexpected passing cases: $passed" }
+          Write-Host "Verified $passed"
