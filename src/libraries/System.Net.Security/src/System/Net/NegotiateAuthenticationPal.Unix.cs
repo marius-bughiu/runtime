@@ -199,18 +199,13 @@ namespace System.Net
                     return;
                 }
 
-                // An unauthenticated attribute is one the mechanism could not verify. Populating
-                // an identity from it would let an attacker choose the claims.
-                if (!isAuthenticated)
-                {
-                    if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Ignoring an unauthenticated PAC logon information attribute.");
-                    return;
-                }
-
-                KerberosPacLogonInfo? pac = KerberosPacLogonInfo.Decode(logonInfo);
+                KerberosPacLogonInfo? pac = KerberosPacLogonInfo.Decode(logonInfo, isAuthenticated);
                 if (pac is null)
                 {
-                    if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Failed to decode the PAC logon information.");
+                    if (NetEventSource.Log.IsEnabled())
+                    {
+                        NetEventSource.Info(this, isAuthenticated ? "Failed to decode the PAC logon information." : "Ignoring an unauthenticated PAC logon information attribute.");
+                    }
                     return;
                 }
 

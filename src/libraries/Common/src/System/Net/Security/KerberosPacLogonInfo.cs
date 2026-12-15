@@ -72,8 +72,13 @@ namespace System.Net.Security
         /// Decodes the logon information, returning null if <paramref name="buffer"/> is not a
         /// well formed KERB_VALIDATION_INFO.
         /// </summary>
-        public static KerberosPacLogonInfo? Decode(ReadOnlySpan<byte> buffer)
+        public static KerberosPacLogonInfo? Decode(ReadOnlySpan<byte> buffer, bool isAuthenticated)
         {
+            if (!isAuthenticated)
+            {
+                return null;
+            }
+
             NdrReader reader = new NdrReader(buffer);
 
             if (!TryReadTypeSerializationHeader(ref reader))

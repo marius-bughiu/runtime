@@ -28,23 +28,8 @@ namespace System.Net.Security.Tests
         [Fact]
         public void PacLogonInformation_ProjectsUserAndGroupClaimsFromAnOrdinaryLogonRecord()
         {
-            var domain = new Kerberos.NET.Entities.Pac.SecurityIdentifier(IdentifierAuthority.NTAuthority, new uint[] { 21, 1, 2, 3 }, SidAttributes.SE_GROUP_ENABLED);
-            var record = new PacLogonInfo
-            {
-                UserName = "reader",
-                UserDisplayName = "Test Reader",
-                DomainName = "EXAMPLE",
-                DomainSid = domain,
-                ServerName = "TEST",
-                UserId = 1001,
-                GroupId = 513,
-                GroupIds = new[] { new GroupMembership { RelativeId = 513, Attributes = SidAttributes.SE_GROUP_ENABLED } },
-                LogonScript = string.Empty,
-                ProfilePath = string.Empty,
-                HomeDirectory = string.Empty,
-                HomeDrive = string.Empty,
-            };
-            var logonInfo = KerberosPacLogonInfo.Decode(record.Marshal().Span);
+            var record = MakeOrdinaryLogonRecord();
+            var logonInfo = KerberosPacLogonInfo.Decode(record.Marshal().Span, isAuthenticated: true);
             Assert.NotNull(logonInfo);
             var identity = new System.Security.Claims.ClaimsIdentity();
             logonInfo.AddClaimsTo(identity);
@@ -60,10 +45,98 @@ namespace System.Net.Security.Tests
             });
         }
 
+        private static PacLogonInfo MakeOrdinaryLogonRecord()
+        {
+            var domain = new Kerberos.NET.Entities.Pac.SecurityIdentifier(IdentifierAuthority.NTAuthority, new uint[] { 21, 1, 2, 3 }, SidAttributes.SE_GROUP_ENABLED);
+            return new PacLogonInfo
+            {
+                UserName = "reader",
+                UserDisplayName = "Test Reader",
+                DomainName = "EXAMPLE",
+                DomainSid = domain,
+                ServerName = "TEST",
+                UserId = 1001,
+                GroupId = 513,
+                GroupIds = new[] { new GroupMembership { RelativeId = 513, Attributes = SidAttributes.SE_GROUP_ENABLED } },
+                LogonScript = string.Empty,
+                ProfilePath = string.Empty,
+                HomeDirectory = string.Empty,
+                HomeDrive = string.Empty,
+            };
+        }
+
+        [Fact]
+        public void PacLogonInformation_UnverifiedRecordProvidesNoClaims()
+        {
+            Assert.Null(KerberosPacLogonInfo.Decode(MakeOrdinaryLogonRecord().Marshal().Span, isAuthenticated: false));
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(8)]
+        [InlineData(-1)]
+        public void PacLogonInformation_IncompleteRecordProvidesNoClaims(int count)
+        {
+            ReadOnlyMemory<byte> record = MakeOrdinaryLogonRecord().Marshal();
+            int available = count < 0 ? record.Length + count : count;
+            Assert.Null(KerberosPacLogonInfo.Decode(record.Span.Slice(0, available), isAuthenticated: true));
+        }
+
+        [Fact]
+        public void PacLogonInformation_UsesExplicitUserAndResourceDomainSids()
+        {
+            var record = MakeOrdinaryLogonRecord();
+            record.UserId = 0;
+            record.ExtraIds = new[]
+            {
+                MakeExtraSid(1200), // With no relative user ID, the first extra SID identifies the user.
+                MakeExtraSid(1201),
+            };
+            record.ResourceDomainId = new Kerberos.NET.Entities.Pac.SecurityIdentifier(
+                IdentifierAuthority.NTAuthority, new uint[] { 21, 4, 5, 6 }, SidAttributes.SE_GROUP_ENABLED).ToRpcSid();
+            record.ResourceGroupIds = new[]
+            {
+                new GroupMembership { RelativeId = 1301, Attributes = SidAttributes.SE_GROUP_ENABLED },
+                new GroupMembership { RelativeId = 1302, Attributes = SidAttributes.SE_GROUP_USE_FOR_DENY_ONLY },
+            };
+
+            var decoded = KerberosPacLogonInfo.Decode(record.Marshal().Span, isAuthenticated: true);
+            Assert.NotNull(decoded);
+            Assert.Equal("S-1-5-21-7-8-9-1200", decoded.UserSid);
+            Assert.Equal("S-1-5-21-1-2-3-513", decoded.PrimaryGroupSid);
+            Assert.Equal(new[] { "S-1-5-21-1-2-3-513", "S-1-5-21-7-8-9-1201", "S-1-5-21-4-5-6-1301" }, decoded.GroupSids);
+
+            static RpcSidAttributes MakeExtraSid(uint rid)
+            {
+                var sid = new Kerberos.NET.Entities.Pac.SecurityIdentifier(
+                    IdentifierAuthority.NTAuthority, new uint[] { 21, 7, 8, 9, rid }, SidAttributes.SE_GROUP_ENABLED);
+                return new RpcSidAttributes { Sid = sid.ToRpcSid(), Attributes = SidAttributes.SE_GROUP_ENABLED };
+            }
+        }
+
+        [Theory]
+        [InlineData(0u)]
+        [InlineData(0x10u)]
+        [InlineData(0x14u)]
+        [InlineData(0xC0000004u)]
+        public void PacLogonInformation_InactiveMembershipsAreExcluded(uint attributes)
+        {
+            var record = MakeOrdinaryLogonRecord();
+            record.GroupIds = new[]
+            {
+                new GroupMembership { RelativeId = 1101, Attributes = SidAttributes.SE_GROUP_ENABLED },
+                new GroupMembership { RelativeId = 1102, Attributes = (SidAttributes)attributes },
+            };
+            var decoded = KerberosPacLogonInfo.Decode(record.Marshal().Span, isAuthenticated: true);
+            Assert.NotNull(decoded);
+            Assert.Null(decoded.PrimaryGroupSid);
+            Assert.Equal(new[] { "S-1-5-21-1-2-3-1101" }, decoded.GroupSids);
+        }
+
         [Fact]
         public void AbsentPacLogonInformation_ProvidesNoIdentityClaims()
         {
-            Assert.Null(KerberosPacLogonInfo.Decode(ReadOnlySpan<byte>.Empty));
+            Assert.Null(KerberosPacLogonInfo.Decode(ReadOnlySpan<byte>.Empty, isAuthenticated: true));
         }
 
         [Fact]
