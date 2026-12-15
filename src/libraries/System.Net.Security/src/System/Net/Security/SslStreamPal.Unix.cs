@@ -117,25 +117,13 @@ namespace System.Net.Security
             bool isServer,
             X509Certificate2? serverCertificate)
         {
-            ChannelBinding? bindingHandle;
-
             if (attribute == ChannelBindingKind.Endpoint)
             {
-                bindingHandle = EndpointChannelBindingToken.Build(securityContext, isServer, serverCertificate);
-
-                if (bindingHandle == null)
-                {
-                    throw Interop.OpenSsl.CreateSslException(SR.net_ssl_invalid_certificate);
-                }
-            }
-            else
-            {
-                bindingHandle = Interop.OpenSsl.QueryChannelBinding(
-                    (SafeSslHandle)securityContext,
-                    attribute);
+                // A valid certificate can have no defined RFC 5929 endpoint digest.
+                return EndpointChannelBindingToken.Build(securityContext, isServer, serverCertificate);
             }
 
-            return bindingHandle;
+            return Interop.OpenSsl.QueryChannelBinding((SafeSslHandle)securityContext, attribute);
         }
 
         public static SecurityStatusPal Renegotiate(

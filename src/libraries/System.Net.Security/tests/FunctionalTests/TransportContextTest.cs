@@ -50,6 +50,61 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        public async Task EndpointBinding_UnavailableForMultiplePssHashes()
+        {
+            // Public test certificate, signed with RSA-PSS SHA-384 and MGF1 SHA-256.
+            // RFC 5929 does not define an endpoint digest for this combination.
+            using var multipleHashes = new X509Certificate2(Convert.FromBase64String(
+                "MIIDXjCCAhKgAwIBAgIBATBBBgkqhkiG9w0BAQowNKAPMA0GCWCGSAFlAwQCAgUAoRwwGgYJKoZIhvcNAQEIMA0GCWCGSAFl" +
+                "AwQCAQUAogMCATAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTIxNTA4NDgxMFoXDTM2MTIxMjA4NDgxMFowFDESMBAG" +
+                "A1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAphLGB4drhjw+PfxkwF7CvHzp3ijIjrm0" +
+                "qCQT5eiEgIayhL+JNxbOiOZG7zx4K0FwaJn25epxv5vuprGume4cOXN+ECVb7hovbP6/TJb/HQb1KL2OIdO2Fgl4DAaHPBO7" +
+                "U1aL4yaRo+AitCvOThnu6K9QVFOdWKA2rvri/PtgHlxYBIZZcxFckb2MA2J4OAyDwKMhW6CKErMvS9+OIqSKsXJwo+S93FZ/" +
+                "v7d10BRDewbCiVHY9aioJddtt06fgxcxJcB4il7gqOtcAEM/iowBMUn1LlpX66PF6ERab9PtIjhWBHsUEVx73l5pmDphuuEr" +
+                "PxIWxbkGsc9+8hrIu804kwIDAQABo1MwUTAdBgNVHQ4EFgQUQ4B2p9kJ3quEF6z7hkVeHyZyY00wHwYDVR0jBBgwFoAUQ4B2" +
+                "p9kJ3quEF6z7hkVeHyZyY00wDwYDVR0TAQH/BAUwAwEB/zBBBgkqhkiG9w0BAQowNKAPMA0GCWCGSAFlAwQCAgUAoRwwGgYJ" +
+                "KoZIhvcNAQEIMA0GCWCGSAFlAwQCAQUAogMCATADggEBABnI2M98qhdUDKwBbFnm1+KOyK+zhvPqplXSt/fG2PeCIUGHoD4D" +
+                "Lfu6a0F3udmDsRGg3ZvObzyUnAQCx3n0vspgUlv9Huysc2Ql3itKBXFjuKBYdCaYFkcNo6krXdNl3yaOdyVDFvuDMFjCBkhA" +
+                "x+HmjMnXMzy2iG7B3RkXX1WXQEfdRrfI11GW00B69KOjVB0Cw+CbDUH2NaJwODioVL2oJ/s9fI/X4Y1L1FW88btARRBMrIEc" +
+                "gprqDPXhWVwbbwpxCacqm6susSouvZAs3mfUyQhUe0wQaJEyfimE/qZGeOP2Ffjdem8Mi1Q6EyfaEwCeG8rcECCipNSJyxN2" +
+                "Aok="));
+            Assert.Equal("1.2.840.113549.1.1.10", multipleHashes.SignatureAlgorithm.Value);
+
+            var context = SslStreamCertificateContext.Create(TestConfiguration.ServerCertificate, null, offline: true);
+            (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
+            using (clientStream)
+            using (serverStream)
+            using (var client = new SslStream(clientStream, false, (_, cert, _, _) => TestConfiguration.ServerCertificate.Equals(cert)))
+            using (var server = new SslStream(serverStream))
+            {
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync("localhost"),
+                    server.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificateContext = context }));
+
+                byte[] expected = ReadEndpointBinding(server);
+                // Only change the cached public metadata for this idle stream. The handshake
+                // uses the ordinary test certificate and the platform's normal TLS policy.
+                PropertyInfo data = typeof(SslStreamCertificateContext).GetProperty("TargetCertificateData", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.NotNull(data);
+                object original = data.GetValue(context);
+                try
+                {
+                    data.SetValue(context, multipleHashes.RawDataMemory);
+                    Assert.True(server.IsAuthenticated);
+                    using ChannelBinding binding = server.TransportContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+                    Assert.Null(binding);
+                }
+                finally
+                {
+                    data.SetValue(context, original);
+                }
+
+                Assert.Equal(expected, ReadEndpointBinding(server));
+            }
+        }
+
+        [Fact]
         public void EndpointBinding_RecognizesAnonymousCipherSuites()
         {
             // Validate the negotiated-suite guard independently of platform TLS policy.
