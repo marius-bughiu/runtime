@@ -31,8 +31,8 @@ done
 for id in System.Formats.Cbor System.Security.Cryptography.Cose System.Net.Http.WinHttpHandler; do
     project="src/libraries/$id/src/$id.csproj"
     output="$scratch/$id"
-    ./dotnet.sh build "$project" -c Release -p:BuildAllConfigurations=true
-    ./dotnet.sh pack "$project" --no-build -c Release -p:BuildAllConfigurations=true -o "$output"
+    ./dotnet.sh build "$project" -c Release -p:BuildAllConfigurations=true -p:EnableWindowsTargeting=true -p:SuppressFinalPackageVersion=false -p:StabilizePackageVersion=true
+    ./dotnet.sh pack "$project" --no-build -c Release -p:BuildAllConfigurations=true -p:EnableWindowsTargeting=true -p:SuppressFinalPackageVersion=false -p:StabilizePackageVersion=true -o "$output"
     shopt -s nullglob
     candidates=("$output/$id".[0-9]*.nupkg)
     binaries=()
