@@ -53,7 +53,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
         public async Task EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream()
         {
             (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
@@ -71,7 +71,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
         public async Task EndpointBinding_OmitsBindingForAnonymousSuiteMetadata()
         {
             (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
@@ -114,7 +114,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
         public async Task EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal()
         {
             using X509Certificate2 serverCertificate = Configuration.Certificates.GetServerCertificate();

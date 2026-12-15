@@ -1,4 +1,4 @@
-name: Linux TLS endpoint channel binding
+name: TLS endpoint channel binding
 on:
   pull_request:
     branches: [release/8.0]
@@ -25,8 +25,9 @@ jobs:
           sdk="$DOTNET_INSTALL_DIR"
           version=$("$sdk/dotnet" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8[.]0[.]/ {print $2}' | sort -V | tail -1)
           test -n "$version"
-          refs="$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/"
-          test -d "$refs"
+          pack=$(find "$sdk/packs/Microsoft.NETCore.App.Ref" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^8[.]0[.][0-9]+$' | sort -V | tail -1)
+          refs="$sdk/packs/Microsoft.NETCore.App.Ref/$pack/ref/net8.0/"
+          test -f "$refs/System.Runtime.dll"
           host="$RUNNER_TEMP/fork-testhost"
           mkdir -p "$host/shared/Microsoft.NETCore.App"
           cp -a "$sdk/dotnet" "$sdk/host" "$host/"
@@ -53,3 +54,51 @@ jobs:
               assert result.get("outcome") == "Passed", result.attrib
               print("Verified", result.get("testName"))
           PYTHON
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the endpoint tests with the Windows SSPI implementation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\dotnet.cmd --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sdk = (Get-Content artifacts/toolset/sdk.txt -Raw).Trim()
+          function Find-Net8Directory([string]$root, [string]$asset) {
+            $folder = Get-ChildItem -LiteralPath $root -Directory |
+              Where-Object { $_.Name -match '^8\.0\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName $asset) -PathType Leaf) } |
+              Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+            if (!$folder) { throw "Missing .NET 8 asset $asset in $root" }
+            return $folder
+          }
+          $runtime = Find-Net8Directory "$sdk/shared/Microsoft.NETCore.App" "coreclr.dll"
+          $pack = Find-Net8Directory "$sdk/packs/Microsoft.NETCore.App.Ref" "ref/net8.0/System.Runtime.dll"
+          $props = @('-c', 'Release', '-f', 'net8.0-windows', '-p:UseLocalTargetingRuntimePack=false',
+            "-p:MicrosoftNetCoreAppRefPackRefDir=$($pack.FullName)/ref/net8.0/")
+          & "$sdk/dotnet.exe" build src/libraries/System.Net.Security/src/System.Net.Security.csproj @props
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $testHost = "$env:RUNNER_TEMP/tls-host"
+          New-Item "$testHost/shared/Microsoft.NETCore.App" -ItemType Directory -Force | Out-Null
+          Copy-Item "$sdk/dotnet.exe" $testHost
+          Copy-Item "$sdk/host" $testHost -Recurse
+          Copy-Item $runtime.FullName "$testHost/shared/Microsoft.NETCore.App/" -Recurse
+          $built = 'artifacts/bin/System.Net.Security/Release/net8.0-windows/System.Net.Security.dll'
+          $loaded = "$testHost/shared/Microsoft.NETCore.App/$($runtime.Name)/System.Net.Security.dll"
+          Copy-Item $built $loaded -Force
+          if ((Get-FileHash $built).Hash -ne (Get-FileHash $loaded).Hash) { throw 'TLS product DLL mismatch' }
+          & "$sdk/dotnet.exe" test src/libraries/System.Net.Security/tests/FunctionalTests/System.Net.Security.Tests.csproj @props `
+            "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~TransportContextTest.EndpointBinding_' `
+            --logger 'trx;LogFileName=regression.trx' --results-directory "$env:RUNNER_TEMP/results"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [xml]$trx = Get-Content "$env:RUNNER_TEMP/results/regression.trx" -Raw
+          $cases = @($trx.TestRun.Results.UnitTestResult)
+          $expected = @('EndpointBinding_RecognizesAnonymousCipherSuites', 'EndpointBinding_OmitsBindingForAnonymousSuiteMetadata',
+            'EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream', 'EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal')
+          $passed = @($cases | Where-Object outcome -eq 'Passed' | ForEach-Object { $_.testName.Split('.')[-1] })
+          if ($cases.Count -ne $expected.Count -or (Compare-Object $expected $passed)) { throw "Unexpected passing cases: $passed" }
+          Write-Host "Verified $passed"
