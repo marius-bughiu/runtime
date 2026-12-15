@@ -66,8 +66,28 @@ public static class MsQuicSmokeTest
 '@
     $hostArch = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
     $hostDll = Join-Path $scratch.FullName "$package/build/native/bin/$hostArch/msquic.dll"
-    [MsQuicSmokeTest]::Check($hostDll)
-    Write-Output "Opened and closed MsQuic API v2 on $hostArch."
+    # Build the actual Windows library so its NativeBinPlaceItem targets populate the runtime pack.
+    & "$root/dotnet.cmd" --version
+    if ($LASTEXITCODE) { throw 'SDK bootstrap failed.' }
+    $sdk = (Get-Content (Join-Path $root 'artifacts/toolset/sdk.txt') -Raw).Trim()
+    $version = (& "$sdk/dotnet.exe" --list-runtimes | ForEach-Object {
+        if ($_ -match '^Microsoft\.NETCore\.App (8\.0\.\d+) ') { [version]$Matches[1] }
+    } | Sort-Object -Descending | Select-Object -First 1).ToString()
+    $refs = "$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/"
+    $project = Join-Path $root 'src/libraries/System.Net.Quic/src/System.Net.Quic.csproj'
+    $properties = @('-p:Configuration=Release', "-p:TargetArchitecture=$hostArch",
+        '-p:UseLocalTargetingRuntimePack=false', "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
+    & "$sdk/dotnet.exe" build $project -f net8.0-windows @properties
+    if ($LASTEXITCODE) { throw 'Windows System.Net.Quic build failed.' }
+
+    $pack = & "$sdk/dotnet.exe" msbuild $project -nologo -p:TargetFramework=net8.0-windows @properties -getProperty:MicrosoftNetCoreAppRuntimePackNativeDir
+    if ($LASTEXITCODE -or !$pack) { throw 'Could not resolve the runtime pack native directory.' }
+    $staged = Join-Path ($pack | Select-Object -Last 1) 'msquic.dll'
+    if ((Get-FileHash $staged).Hash -ne (Get-FileHash $hostDll).Hash) {
+        throw 'Staged runtime pack DLL differs from the verified dependency.'
+    }
+    [MsQuicSmokeTest]::Check($staged)
+    Write-Output "Verified the staged $hostArch runtime pack and opened and closed MsQuic API v2 at $staged."
 } finally {
     $scratch.Delete($true)
 }

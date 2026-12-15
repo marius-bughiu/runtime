@@ -5,7 +5,10 @@ on:
     paths:
       - NuGet.config
       - eng/Versions.props
-      - src/libraries/System.Net.Quic/src/System.Net.Quic.csproj
+      - src/libraries/System.Net.Quic/src/**
+      - Directory.Build.props
+      - global.json
+      - eng/targetingpacks.targets
       - .github/fork-release/test-msquic.ps1
       - .github/workflows/test-windows-msquic.yml
   push:
@@ -13,7 +16,10 @@ on:
     paths:
       - NuGet.config
       - eng/Versions.props
-      - src/libraries/System.Net.Quic/src/System.Net.Quic.csproj
+      - src/libraries/System.Net.Quic/src/**
+      - Directory.Build.props
+      - global.json
+      - eng/targetingpacks.targets
       - .github/fork-release/test-msquic.ps1
       - .github/workflows/test-windows-msquic.yml
   workflow_dispatch:
@@ -28,11 +34,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: |
-            eng/Versions.props
-            NuGet.config
-            .github/fork-release/test-msquic.ps1
-          sparse-checkout-cone-mode: false
       - name: Verify the shipped Windows dependency and open its native API
         shell: pwsh
         run: ./.github/fork-release/test-msquic.ps1
