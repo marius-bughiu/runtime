@@ -41,7 +41,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the stable package and assembly versions on every target
-        run: python eng/testing/verify-servicing-package.py System.Net.Http.WinHttpHandler 8.0.116 8.0.0.3
+        run: python eng/testing/verify-servicing-package.py System.Net.Http.WinHttpHandler 8.0.1160 8.0.0.3
       - name: Build the Windows implementation and run the focused regression
         shell: pwsh
         run: |
