@@ -3,11 +3,15 @@ on:
   pull_request:
     branches: [release/8.0]
     paths:
+      - "eng/packaging.targets"
+      - "eng/testing/verify-servicing-package.py"
       - 'src/libraries/System.Net.Http.WinHttpHandler/**'
       - '.github/workflows/winhttp-redirect.yml'
   push:
     branches: [release/8.0]
     paths:
+      - "eng/packaging.targets"
+      - "eng/testing/verify-servicing-package.py"
       - 'src/libraries/System.Net.Http.WinHttpHandler/**'
       - '.github/workflows/winhttp-redirect.yml'
 
@@ -22,6 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify the stable package and assembly versions on every target
+        run: python eng/testing/verify-servicing-package.py System.Net.Http.WinHttpHandler 8.0.116 8.0.0.3
       - name: Build the Windows implementation and run the focused regression
         shell: pwsh
         run: |
