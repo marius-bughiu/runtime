@@ -12,6 +12,18 @@ on:
       - src/libraries/System.Security.Cryptography/tests/openssl-ocsp/**
       - src/libraries/System.Security.Cryptography/tests/X509Certificates/RevocationTests/**
       - .github/workflows/linux-ocsp-verification.yml
+  push:
+    branches: [release/8.0]
+    paths:
+      - src/native/libs/System.Security.Cryptography.Native/**
+      - src/native/libs/build-native.sh
+      - src/native/libs/CMakeLists.txt
+      - src/native/libs/Common/**
+      - eng/native/**
+      - global.json
+      - src/libraries/System.Security.Cryptography/tests/openssl-ocsp/**
+      - src/libraries/System.Security.Cryptography/tests/X509Certificates/RevocationTests/**
+      - .github/workflows/linux-ocsp-verification.yml
 permissions:
   contents: read
 jobs:
