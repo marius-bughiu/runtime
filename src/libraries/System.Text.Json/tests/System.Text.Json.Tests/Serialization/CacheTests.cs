@@ -49,13 +49,16 @@ namespace System.Text.Json.Serialization.Tests
 
         private static void AssertUnmappedCache(string name, string jsonName, bool shouldCache, bool constructorParameter)
         {
-            var options = new JsonSerializerOptions();
+            // The context cache keys include resolver identity. Give each spelling its own metadata.
+            var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+            options.MakeReadOnly();
             string json = "{" + jsonName + ":1}";
             Type model = constructorParameter ? typeof(ParameterizedCacheModel) : typeof(CacheBoundaryModel);
-            Assert.NotNull(JsonSerializer.Deserialize(json, model, options));
             var typeInfo = options.GetTypeInfo(model);
             string cacheName = constructorParameter ? "_parameterRefsSorted" : "_propertyRefsSorted";
             var field = typeof(JsonTypeInfo).GetField(cacheName, BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.Empty((Array?)field.GetValue(typeInfo) ?? Array.Empty<object>());
+            Assert.NotNull(JsonSerializer.Deserialize(json, model, options));
             var refs = (Array?)field.GetValue(typeInfo);
             bool containsName = refs?.Cast<object>().Any(entry =>
             {
