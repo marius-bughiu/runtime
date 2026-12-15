@@ -180,6 +180,34 @@ namespace System.Net.Sockets.Tests
             Assert.True(listPins[0].Equals(default(MemoryHandle)));
         }
 
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Windows)]
+        public void NativePacketMemory_SetupUsesOnlyPacketStorage()
+        {
+            using var memory = new NativeMemoryManager(4);
+            using var args = new SocketAsyncEventArgs();
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var stateField = typeof(SocketAsyncEventArgs).GetField("_sendPacketsState", Hidden)!;
+            stateField.SetValue(args, Activator.CreateInstance(stateField.FieldType, nonPublic: true));
+            var bufferListStorage = typeof(SocketAsyncEventArgs).GetField("_multipleBufferMemoryHandles", Hidden)!;
+            Assert.Null(bufferListStorage.GetValue(args));
+
+            try
+            {
+                var elements = new[] { new SendPacketsElement(memory.Memory) };
+                typeof(SocketAsyncEventArgs).GetMethod("SetupPinHandlesSendPackets", Hidden)!
+                    .Invoke(args, new object[] { elements, 0, 0, elements.Length });
+                Assert.True(memory.IsRetained);
+                Assert.Null(bufferListStorage.GetValue(args));
+            }
+            finally
+            {
+                typeof(SocketAsyncEventArgs).GetMethod("FinishOperationSendPackets", Hidden)!.Invoke(args, null);
+            }
+
+            Assert.False(memory.IsRetained);
+        }
+
         private sealed class ThrowOnPinMemoryManager : MemoryManager<byte>
         {
             private readonly byte[] _buffer = new byte[1];
