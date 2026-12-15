@@ -12,9 +12,16 @@ minimum_cases=$6
 
 ./dotnet.sh --version
 project="src/libraries/$library/src/$library.csproj"
-sdk=$(./dotnet.sh msbuild "$project" -nologo -getProperty:NetCoreRoot)
+sdk=$(./dotnet.sh msbuild "$project" -nologo -getProperty:NetCoreRoot | tail -n 1)
 version=$("$sdk/dotnet" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8\.0\.[0-9]+$/ { print $2 }' | sort -V | tail -1)
 test -n "$version"
+# Runtime-only updates can be newer than the SDK's installed reference pack.
+references=$(printf '%s\n' "$sdk"/packs/Microsoft.NETCore.App.Ref/8.0.*/ref/net8.0 |
+    awk '/\/8\.0\.[0-9]+\/ref\/net8\.0$/' | sort -V | tail -n 1)
+if [[ ! -f "$references/System.Runtime.dll" ]]; then
+    echo "Missing installed .NET 8 reference assemblies under $sdk/packs" >&2
+    exit 1
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 results_root="$PWD/artifacts/TestResults/${tests##*/}"
@@ -26,7 +33,7 @@ mkdir -p "$framework"
 cp "$sdk/dotnet" "$host"
 cp -a "$sdk/host" "$host"
 cp -a "$sdk/shared/Microsoft.NETCore.App/$version/." "$framework/"
-props=(-c Release -p:UseLocalTargetingRuntimePack=false "-p:MicrosoftNetCoreAppRefPackRefDir=$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/" "-p:NetCoreAppCurrentTestHostPath=$host/")
+props=(-c Release -p:UseLocalTargetingRuntimePack=false "-p:MicrosoftNetCoreAppRefPackRefDir=$references/" "-p:NetCoreAppCurrentTestHostPath=$host/")
 ./dotnet.sh build "$project" -f "$product_target" "${props[@]}"
 product="artifacts/bin/$library/Release/$product_target/$library.dll"
 cp "$product" "$framework/"
