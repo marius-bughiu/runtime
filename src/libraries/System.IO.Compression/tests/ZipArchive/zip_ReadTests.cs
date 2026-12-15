@@ -18,8 +18,13 @@ namespace System.IO.Compression.Tests
 
         private sealed class OutOfRangeFieldReader : BinaryReader
         {
-            public OutOfRangeFieldReader() : base(Stream.Null) { }
-            public override long ReadInt64() => -1;
+            public OutOfRangeFieldReader() : base(new MemoryStream()) { }
+
+            public override long ReadInt64()
+            {
+                BaseStream.Position += sizeof(long);
+                return -1;
+            }
         }
 
         [Theory]
