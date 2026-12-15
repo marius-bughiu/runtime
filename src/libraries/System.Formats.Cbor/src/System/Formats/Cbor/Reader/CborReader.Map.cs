@@ -191,20 +191,11 @@ namespace System.Formats.Cbor
 
         private void ReturnKeyEncodingRangeAllocation(HashSet<(int Offset, int Length)>? allocation)
         {
-            if (allocation is null || allocation.Count == 0 || allocation.Count > MaxRetainedKeyEncodingRangeCount)
+            if (allocation is not null && allocation.Count <= MaxRetainedKeyEncodingRangeCount)
             {
-                return;
+                _pooledKeyEncodingRangeAllocations ??= new Stack<HashSet<(int Offset, int Length)>>();
+                _pooledKeyEncodingRangeAllocations.Push(allocation);
             }
-
-#if NETCOREAPP
-            // A rollback can remove entries without releasing their backing storage.
-            if (allocation.EnsureCapacity(0) > MaxRetainedKeyEncodingRangeCount)
-            {
-                return;
-            }
-#endif
-            _pooledKeyEncodingRangeAllocations ??= new Stack<HashSet<(int Offset, int Length)>>();
-            _pooledKeyEncodingRangeAllocations.Push(allocation);
         }
 
         // Comparing buffer slices up to their binary content
