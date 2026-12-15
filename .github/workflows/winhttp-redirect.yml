@@ -3,6 +3,13 @@ on:
   pull_request:
     branches: [release/8.0]
     paths:
+      - 'global.json'
+      - 'Directory.Build.*'
+      - 'src/libraries/Directory.Build.*'
+      - 'eng/Versions.props'
+      - 'eng/Version.Details.xml'
+      - 'src/libraries/Common/src/Interop/Windows/**'
+      - 'src/libraries/Common/src/System/Net/**'
       - "eng/packaging.targets"
       - "eng/testing/verify-servicing-package.py"
       - 'src/libraries/System.Net.Http.WinHttpHandler/**'
@@ -10,6 +17,13 @@ on:
   push:
     branches: [release/8.0]
     paths:
+      - 'global.json'
+      - 'Directory.Build.*'
+      - 'src/libraries/Directory.Build.*'
+      - 'eng/Versions.props'
+      - 'eng/Version.Details.xml'
+      - 'src/libraries/Common/src/Interop/Windows/**'
+      - 'src/libraries/Common/src/System/Net/**'
       - "eng/packaging.targets"
       - "eng/testing/verify-servicing-package.py"
       - 'src/libraries/System.Net.Http.WinHttpHandler/**'
