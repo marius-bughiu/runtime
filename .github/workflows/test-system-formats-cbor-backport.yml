@@ -34,4 +34,4 @@ jobs:
         run: >-
           bash eng/testing/run-focused-net8-backport.sh
           System.Formats.Cbor net8.0 System.Formats.Cbor.Tests net8.0
-          'FullyQualifiedName~MapKeyPool_' 5
+          'FullyQualifiedName~MapKeyPool_' 7

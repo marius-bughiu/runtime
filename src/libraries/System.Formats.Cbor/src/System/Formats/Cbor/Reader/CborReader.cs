@@ -409,6 +409,18 @@ namespace System.Formats.Cbor
                 previousKeyEncodingRange: _previousKeyEncodingRange);
         }
 
+        private static void RemoveKeyEncodingRangesAfterCheckpoint(HashSet<(int Offset, int Length)> ranges, int checkpointOffset)
+        {
+            bool wasOversized = ranges.Count > MaxRetainedKeyEncodingRangeCount;
+            ranges.RemoveWhere(key => key.Offset >= checkpointOffset);
+            if (wasOversized && ranges.Count <= MaxRetainedKeyEncodingRangeCount)
+            {
+                // Older targets cannot query capacity when returning a set to the pool.
+                // Compact only when rollback makes an oversized set eligible for reuse.
+                ranges.TrimExcess();
+            }
+        }
+
         private void RestoreCheckpoint(in Checkpoint checkpoint)
         {
             int restoreHeight = CurrentDepth - checkpoint.Depth;
@@ -441,15 +453,7 @@ namespace System.Formats.Cbor
             // This is only needed when rolling back key reads in the Strict conformance mode.
             if (_keyEncodingRanges != null && _itemsRead > checkpoint.ItemsRead)
             {
-                int checkpointOffset = checkpoint.Offset;
-                bool wasOversized = _keyEncodingRanges.Count > MaxRetainedKeyEncodingRangeCount;
-                _keyEncodingRanges.RemoveWhere(key => key.Offset >= checkpointOffset);
-                if (wasOversized && _keyEncodingRanges.Count <= MaxRetainedKeyEncodingRangeCount)
-                {
-                    // Older targets cannot query capacity when returning a set to the pool.
-                    // Compact only when rollback makes an oversized set eligible for reuse.
-                    _keyEncodingRanges.TrimExcess();
-                }
+                RemoveKeyEncodingRangesAfterCheckpoint(_keyEncodingRanges, checkpoint.Offset);
             }
 
             _offset = checkpoint.Offset;

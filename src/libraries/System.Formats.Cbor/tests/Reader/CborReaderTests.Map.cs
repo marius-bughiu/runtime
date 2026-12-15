@@ -32,6 +32,27 @@ namespace System.Formats.Cbor.Tests
         }
 
 #if NETCOREAPP
+        [Theory]
+        [InlineData(12, 4, false)]
+        [InlineData(10_001, 4, true)]
+        public static void MapKeyPool_RollbackPreservesSurvivorsAndCompactsOnlyOversizedSets(int count, int checkpoint, bool compact)
+        {
+            var keys = new System.Collections.Generic.HashSet<(int, int)>();
+            for (int i = 0; i < count; i++) keys.Add((i, 1));
+            int before = keys.EnsureCapacity(0);
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            typeof(CborReader).GetMethod("RemoveKeyEncodingRangesAfterCheckpoint", Hidden)!
+                .Invoke(null, new object[] { keys, checkpoint });
+
+            Assert.Equal(checkpoint, keys.Count);
+            Assert.False(keys.Add((0, 1))); // A key before the checkpoint still participates in duplicate detection.
+            Assert.True(keys.Add((checkpoint, 1)));
+            if (compact)
+                Assert.InRange(keys.EnsureCapacity(0), checkpoint, 10_000);
+            else
+                Assert.Equal(before, keys.EnsureCapacity(0));
+        }
+
         [Fact]
         public static void MapKeyPool_DropsSparseSetWithOversizedCapacity()
         {
