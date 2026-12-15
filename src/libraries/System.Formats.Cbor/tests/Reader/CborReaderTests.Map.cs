@@ -31,6 +31,36 @@ namespace System.Formats.Cbor.Tests
             Assert.Equal(retain, typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader) is not null);
         }
 
+        [Fact]
+        public static void MapKeyPool_RollbackRestoresEncodedKeyComparer()
+        {
+            // Valid strict map {1: 1, 2: 2, 3: 3}; equal value encodings give independent probe offsets.
+            byte[] data = { 0xA3, 1, 1, 2, 2, 3, 3 };
+            var reader = new CborReader(data, CborConformanceMode.Strict);
+            Assert.Equal(3, reader.ReadStartMap());
+            Assert.Equal(1, reader.ReadInt32());
+            Assert.Equal(1, reader.ReadInt32());
+
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            object checkpoint = typeof(CborReader).GetMethod("CreateCheckpoint", Hidden)!.Invoke(reader, null)!;
+            Assert.Equal(2, reader.ReadInt32());
+            Assert.Equal(2, reader.ReadInt32());
+            var ranges = (System.Collections.Generic.HashSet<(int, int)>)typeof(CborReader)
+                .GetField("_keyEncodingRanges", Hidden)!.GetValue(reader)!;
+            Assert.True(ranges.Contains((2, 1)));
+            Assert.True(ranges.Contains((4, 1)));
+
+            typeof(CborReader).GetMethod("RestoreCheckpoint", Hidden)!.Invoke(reader, new[] { checkpoint });
+            Assert.True(ranges.Contains((2, 1)));
+            Assert.False(ranges.Contains((4, 1)));
+            Assert.Equal(2, reader.ReadInt32());
+            Assert.Equal(2, reader.ReadInt32());
+            Assert.Equal(3, reader.ReadInt32());
+            Assert.Equal(3, reader.ReadInt32());
+            reader.ReadEndMap();
+            Assert.Equal(CborReaderState.Finished, reader.PeekState());
+        }
+
         [Theory]
         [InlineData(12, 4, false)]
         [InlineData(10_001, 4, true)]
