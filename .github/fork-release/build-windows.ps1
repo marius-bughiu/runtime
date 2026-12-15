@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$env:DotNetUseShippingVersions = 'true'
 $stage = $env:RELEASE_STAGE
 if (-not [IO.Path]::IsPathFullyQualified($stage) -or -not (Test-Path -LiteralPath $stage -PathType Container) -or @(Get-ChildItem -Force $stage).Count) {
     throw 'Set RELEASE_STAGE to an empty absolute directory.'
@@ -41,6 +42,8 @@ foreach ($path in "host/fxr/$version/hostfxr.dll", "shared/Microsoft.NETCore.App
 $quic = (Get-Item (Join-Path $probe "shared/Microsoft.NETCore.App/$version/msquic.dll")).VersionInfo
 if ($quic.FileVersion -notlike '2.5.14*') { throw "Unexpected MsQuic version $($quic.FileVersion)" }
 $installed
+python "$PSScriptRoot/test-runtime.py" $probe $version
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & .\build.cmd -subset packs.installers -c Release -arch x64
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 foreach ($name in 'dotnet-runtime','dotnet-host','dotnet-hostfxr','dotnet-targeting-pack','dotnet-apphost-pack') {

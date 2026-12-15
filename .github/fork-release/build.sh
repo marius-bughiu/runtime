@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export DotNetUseShippingVersions=true
 
 cd "$(git rev-parse --show-toplevel)"
 stage=${RELEASE_STAGE:?Set RELEASE_STAGE to an empty absolute directory}
@@ -20,6 +21,7 @@ mkdir "$scratch/runtime"
 tar -xzf "$archive" -C "$scratch/runtime"
 DOTNET_ROOT="$scratch/runtime" DOTNET_MULTILEVEL_LOOKUP=0 "$scratch/runtime/dotnet" --list-runtimes > "$scratch/inventory"
 grep -Fq "Microsoft.NETCore.App $version [" "$scratch/inventory"
+python3 .github/fork-release/test-runtime.py "$scratch/runtime" "$version"
 
 packages=()
 for id in Microsoft.NETCore.App.Ref Microsoft.NETCore.App.Runtime.linux-x64 Microsoft.NETCore.App.Host.linux-x64; do
