@@ -37,5 +37,5 @@ jobs:
           .\dotnet.cmd build src/libraries/System.Net.Http.WinHttpHandler/src/System.Net.Http.WinHttpHandler.csproj @props
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $testHost = $sdk
-          .\dotnet.cmd test src/libraries/System.Net.Http.WinHttpHandler/tests/UnitTests/System.Net.Http.WinHttpHandler.Unit.Tests.csproj @props "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~AnonymousRedirect_ResetsRequestAuthenticationState'
+          .\dotnet.cmd test src/libraries/System.Net.Http.WinHttpHandler/tests/UnitTests/System.Net.Http.WinHttpHandler.Unit.Tests.csproj @props "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~AnonymousRedirect_'
           exit $LASTEXITCODE

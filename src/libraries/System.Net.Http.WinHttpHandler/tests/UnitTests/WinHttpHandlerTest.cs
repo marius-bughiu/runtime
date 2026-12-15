@@ -56,6 +56,37 @@ namespace System.Net.Http.WinHttpHandlerUnitTests
             Assert.Contains("Proxy-Authorization:", APICallHistory.ClearedRequestHeaders);
         }
 
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void AnonymousRedirect_OnlyRetainsUriScopedCredentials(bool useCache, bool targetInScope)
+        {
+            var allowed = new Uri("https://example.test/allowed/");
+            var destination = targetInScope ? new Uri(allowed, "next") : new Uri("https://other.example.test/next");
+            var credential = new NetworkCredential("reader", string.Empty);
+            var cache = new CredentialCache { { allowed, "Negotiate", credential } };
+            using var handler = new WinHttpHandler();
+            using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(allowed, "first"));
+            using var handle = new FakeSafeWinHttpHandle(markAsValid: true);
+            using var state = new WinHttpRequestState
+            {
+                Handler = handler, RequestMessage = message, RequestHandle = handle,
+                LastStatusCode = HttpStatusCode.Unauthorized,
+                ServerCredentials = useCache ? (ICredentials)cache : credential,
+            };
+
+            typeof(WinHttpRequestCallback).GetMethod("OnRequestRedirect",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(null, new object[] { state, destination });
+
+            Assert.Equal((HttpStatusCode)0, state.LastStatusCode);
+            Assert.Same(useCache ? cache : null, state.ServerCredentials);
+            Assert.Same(useCache && targetInScope ? credential : null,
+                state.ServerCredentials?.GetCredential(destination, "Negotiate"));
+            Assert.Equal(Interop.WinHttp.WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, APICallHistory.AutoLogonPolicy);
+        }
+
         [Fact]
         public void Ctor_ExpectedDefaultPropertyValues()
         {
