@@ -1,5 +1,7 @@
-name: TLS endpoint channel binding
+name: Verify merged 8.0.116 TLS
 on:
+  push:
+    branches: [ci/8.0.116-merged-tls]
   pull_request:
     branches: [release/8.0]
     paths:
@@ -19,11 +21,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 703eaf6a9db0c44e2d989632f12f0f1e78641703
           persist-credentials: false
       - name: Run the submitted test against the Linux implementation
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = 703eaf6a9db0c44e2d989632f12f0f1e78641703
+          git rev-parse HEAD
           export DOTNET_INSTALL_DIR="$PWD/.dotnet"
           ./dotnet.sh --version
           sdk="$DOTNET_INSTALL_DIR"
@@ -65,11 +70,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 703eaf6a9db0c44e2d989632f12f0f1e78641703
           persist-credentials: false
       - name: Run the endpoint tests with the Windows SSPI implementation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne '703eaf6a9db0c44e2d989632f12f0f1e78641703') { throw 'Unexpected release commit' }
+          git rev-parse HEAD
           .\dotnet.cmd --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $sdk = (Get-Content artifacts/toolset/sdk.txt -Raw).Trim()
