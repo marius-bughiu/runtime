@@ -70,10 +70,15 @@ public static class MsQuicSmokeTest
     & "$root/dotnet.cmd" --version
     if ($LASTEXITCODE) { throw 'SDK bootstrap failed.' }
     $sdk = (Get-Content (Join-Path $root 'artifacts/toolset/sdk.txt') -Raw).Trim()
-    $version = (& "$sdk/dotnet.exe" --list-runtimes | ForEach-Object {
-        if ($_ -match '^Microsoft\.NETCore\.App (8\.0\.\d+) ') { [version]$Matches[1] }
-    } | Sort-Object -Descending | Select-Object -First 1).ToString()
-    $refs = "$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/"
+    # A runtime-only servicing update need not include a matching reference pack.
+    $refPack = Get-ChildItem -LiteralPath "$sdk/packs/Microsoft.NETCore.App.Ref" -Directory |
+        Where-Object {
+            $_.Name -match '^8\.0\.\d+$' -and
+                (Test-Path -LiteralPath (Join-Path $_.FullName 'ref/net8.0/System.Runtime.dll') -PathType Leaf)
+        } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    if (!$refPack) { throw "No installed .NET 8 reference pack found under $sdk." }
+    $refs = "$($refPack.FullName)/ref/net8.0/"
+    Write-Output "Using .NET 8 reference assemblies from $refs"
     $project = Join-Path $root 'src/libraries/System.Net.Quic/src/System.Net.Quic.csproj'
     $properties = @('-p:Configuration=Release', "-p:TargetArchitecture=$hostArch",
         '-p:UseLocalTargetingRuntimePack=false', "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
