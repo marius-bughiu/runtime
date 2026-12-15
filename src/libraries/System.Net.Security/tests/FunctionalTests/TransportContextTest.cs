@@ -19,6 +19,37 @@ namespace System.Net.Security.Tests
     public class TransportContextTest
     {
         [Fact]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        public async Task EndpointBinding_UsesRsaPssSignatureHash()
+        {
+            using RSA rsa = RSA.Create(2048);
+            foreach (HashAlgorithmName hash in new[] { HashAlgorithmName.SHA256, HashAlgorithmName.SHA384, HashAlgorithmName.SHA512 })
+            {
+                var request = new CertificateRequest("CN=localhost", rsa, hash, RSASignaturePadding.Pss);
+                var names = new SubjectAlternativeNameBuilder();
+                names.AddDnsName("localhost");
+                request.CertificateExtensions.Add(names.Build());
+                using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+                Assert.Equal("1.2.840.113549.1.1.10", certificate.SignatureAlgorithm.Value);
+
+                (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
+                using (clientStream)
+                using (serverStream)
+                using (var client = new SslStream(clientStream, false, (_, cert, _, _) => certificate.Equals(cert)))
+                using (var server = new SslStream(serverStream))
+                {
+                    await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                        client.AuthenticateAsClientAsync("localhost"),
+                        server.AuthenticateAsServerAsync(certificate));
+
+                    byte[] binding = ReadEndpointBinding(server);
+                    Assert.Equal(binding, ReadEndpointBinding(client));
+                    Assert.True(binding.AsSpan().EndsWith(certificate.GetCertHash(hash)), hash.Name);
+                }
+            }
+        }
+
+        [Fact]
         public void EndpointBinding_RecognizesAnonymousCipherSuites()
         {
             // Validate the negotiated-suite guard independently of platform TLS policy.

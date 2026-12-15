@@ -280,6 +280,12 @@
              Link="Common\System\Net\Security\Unix\SafeFreeCredentials.cs" />
     <Compile Include="$(CommonPath)System\Net\Security\Unix\SecChannelBindings.cs"
              Link="Common\System\Net\Security\Unix\SecChannelBindings.cs" />
+    <Compile Include="$(CommonPath)System\Security\Cryptography\Asn1\AlgorithmIdentifierAsn.xml.cs"
+             Link="Common\System\Security\Cryptography\Asn1\AlgorithmIdentifierAsn.xml.cs" />
+    <Compile Include="$(CommonPath)System\Security\Cryptography\Asn1\AlgorithmIdentifierAsn.manual.cs"
+             Link="Common\System\Security\Cryptography\Asn1\AlgorithmIdentifierAsn.manual.cs" />
+    <Compile Include="$(CommonPath)System\Security\Cryptography\Asn1\PssParamsAsn.xml.cs"
+             Link="Common\System\Security\Cryptography\Asn1\PssParamsAsn.xml.cs" />
     <Compile Include="System\Net\Security\Pal.Managed\EndpointChannelBindingToken.cs" />
     <Compile Include="System\Net\Security\Pal.Managed\SafeChannelBindingHandle.cs" />
   </ItemGroup>

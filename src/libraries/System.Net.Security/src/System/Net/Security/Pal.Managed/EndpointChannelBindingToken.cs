@@ -1,8 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Formats.Asn1;
 using System.Security.Authentication.ExtendedProtection;
 using System.Security.Cryptography;
+using System.Security.Cryptography.Asn1;
 using System.Security.Cryptography.X509Certificates;
 
 namespace System.Net.Security
@@ -18,20 +20,25 @@ namespace System.Net.Security
                 if (cert is null)
                     return null;
 
-                SafeChannelBindingHandle bindingHandle = new SafeChannelBindingHandle(ChannelBindingKind.Endpoint);
+                byte[]? bindingHash = GetHashForChannelBinding(cert);
+                if (bindingHash is null)
+                    return null;
 
-                byte[] bindingHash = GetHashForChannelBinding(cert);
+                SafeChannelBindingHandle bindingHandle = new SafeChannelBindingHandle(ChannelBindingKind.Endpoint);
                 bindingHandle.SetCertHash(bindingHash);
 
                 return bindingHandle;
             }
         }
 
-        private static byte[] GetHashForChannelBinding(X509Certificate2 cert)
+        private static byte[]? GetHashForChannelBinding(X509Certificate2 cert)
         {
             Oid signatureAlgorithm = cert.SignatureAlgorithm;
             switch (signatureAlgorithm.Value)
             {
+                case "1.2.840.113549.1.1.10": // RSASSA-PSS
+                    return GetPssChannelBindingHash(cert.RawDataMemory);
+
                 // RFC 5929 4.1 says that MD5 and SHA1 both upgrade to SHA256 for cbt calculation
                 case "1.2.840.113549.2.5": // MD5
                 case "1.2.840.113549.1.1.4": // MD5RSA
@@ -56,6 +63,43 @@ namespace System.Net.Security
 
                 default:
                     throw new ArgumentException(signatureAlgorithm.Value);
+            }
+        }
+
+        private static byte[]? GetPssChannelBindingHash(ReadOnlyMemory<byte> certificate)
+        {
+            // RFC 4055 section 3.1 puts the digest in the outer signature parameters.
+            // Use the shared cryptography decoders, including the SHA-1 defaults.
+            try
+            {
+                var reader = new AsnReader(certificate, AsnEncodingRules.DER);
+                AsnReader sequence = reader.ReadSequence();
+                sequence.ReadEncodedValue(); // tbsCertificate
+                AlgorithmIdentifierAsn signature = AlgorithmIdentifierAsn.Decode(sequence.ReadEncodedValue(), AsnEncodingRules.DER);
+                if (signature.Algorithm != "1.2.840.113549.1.1.10" || !signature.Parameters.HasValue)
+                    return null;
+
+                PssParamsAsn pss = PssParamsAsn.Decode(signature.Parameters.Value, AsnEncodingRules.DER);
+                if (pss.MaskGenAlgorithm.Algorithm != "1.2.840.113549.1.1.8" || !pss.MaskGenAlgorithm.Parameters.HasValue ||
+                    pss.SaltLength < 0 || pss.TrailerField != 1)
+                    return null;
+
+                AlgorithmIdentifierAsn maskHash = AlgorithmIdentifierAsn.Decode(pss.MaskGenAlgorithm.Parameters.Value, AsnEncodingRules.DER);
+                // RFC 5929 section 4.1 leaves bindings undefined for multiple hashes.
+                if (!pss.HashAlgorithm.HasNullEquivalentParameters() || !pss.HashAlgorithm.Equals(ref maskHash))
+                    return null;
+
+                return pss.HashAlgorithm.Algorithm switch
+                {
+                    "1.3.14.3.2.26" or "2.16.840.1.101.3.4.2.1" => SHA256.HashData(certificate.Span),
+                    "2.16.840.1.101.3.4.2.2" => SHA384.HashData(certificate.Span),
+                    "2.16.840.1.101.3.4.2.3" => SHA512.HashData(certificate.Span),
+                    _ => null,
+                };
+            }
+            catch (Exception e) when (e is AsnContentException or CryptographicException)
+            {
+                return null;
             }
         }
     }
