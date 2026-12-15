@@ -44,14 +44,18 @@ jobs:
           cmp "$native/$library" "$host/shared/Microsoft.NETCore.App/$version/$library"
           ./dotnet.sh test src/libraries/System.Security.Cryptography/tests/System.Security.Cryptography.Tests.csproj \
             -c Release -f net8.0-unix -p:TestScope=outerloop "${props[@]}" "-p:NetCoreAppCurrentTestHostPath=$host/" \
-            --filter 'FullyQualifiedName~DelegatedOcspResponder_ValidStatusWithAdditionalChainCandidate' \
+            --filter 'FullyQualifiedName~DelegatedOcspResponder_ValidStatusWithAdditionalChainCandidate|FullyQualifiedName=System.Security.Cryptography.X509Certificates.Tests.RevocationTests.DynamicRevocationTests.NothingRevoked' \
             --logger 'trx;LogFileName=regression.trx' --results-directory "$RUNNER_TEMP/results"
           python3 - "$RUNNER_TEMP/results/regression.trx" <<'PYTHON'
           import sys
           import xml.etree.ElementTree as ET
           results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
-          assert len(results) == 1, [r.attrib for r in results]
-          assert "DelegatedOcspResponder_ValidStatusWithAdditionalChainCandidate" in results[0].get("testName")
-          assert results[0].get("outcome") == "Passed", results[0].attrib
-          print("Verified", results[0].get("testName"))
+          names = [r.get("testName") for r in results]
+          assert sum("DelegatedOcspResponder_ValidStatusWithAdditionalChainCandidate" in name for name in names) == 1, names
+          # AllViableRevocation yields 25 combinations on Linux, including root and issuer designations.
+          assert sum("DynamicRevocationTests.NothingRevoked(" in name for name in names) == 25, names
+          assert len(set(names)) == len(results) == 26, names
+          for result in results:
+              assert result.get("outcome") == "Passed", result.attrib
+              print("Verified", result.get("testName"))
           PYTHON
