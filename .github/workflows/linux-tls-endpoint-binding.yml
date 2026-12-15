@@ -10,6 +10,16 @@ on:
       - src/libraries/Common/src/System/Security/Cryptography/Asn1/PssParamsAsn.xml.cs
       - src/libraries/System.Net.Security/tests/FunctionalTests/TransportContextTest.cs
       - .github/workflows/linux-tls-endpoint-binding.yml
+  push:
+    branches: [release/8.0]
+    paths:
+      - src/libraries/Common/src/Interop/Unix/System.Security.Cryptography.Native/Interop.OpenSsl.cs
+      - src/libraries/System.Net.Security/src/System/Net/Security/**
+      - src/libraries/System.Net.Security/src/System.Net.Security.csproj
+      - src/libraries/Common/src/System/Security/Cryptography/Asn1/AlgorithmIdentifierAsn.*.cs
+      - src/libraries/Common/src/System/Security/Cryptography/Asn1/PssParamsAsn.xml.cs
+      - src/libraries/System.Net.Security/tests/FunctionalTests/TransportContextTest.cs
+      - .github/workflows/linux-tls-endpoint-binding.yml
 permissions:
   contents: read
 jobs:
