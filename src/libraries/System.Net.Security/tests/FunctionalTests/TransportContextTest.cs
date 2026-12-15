@@ -19,7 +19,7 @@ namespace System.Net.Security.Tests
     public class TransportContextTest
     {
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Android)]
         public async Task EndpointBinding_UsesRsaPssSignatureHash()
         {
             using RSA rsa = RSA.Create(2048);
@@ -50,7 +50,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Android)]
         public async Task EndpointBinding_UnavailableForMultiplePssHashes()
         {
             // Public test certificate, signed with RSA-PSS SHA-384 and MGF1 SHA-256.
@@ -73,7 +73,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Android)]
         public async Task EndpointBinding_UpgradesDefaultPssHashToSha256()
         {
             // The public fixture has an empty RSASSA-PSS-params sequence, so both
@@ -172,7 +172,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows | TestPlatforms.Android)]
         public async Task EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream()
         {
             (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
@@ -190,7 +190,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows | TestPlatforms.Android)]
         public async Task EndpointBinding_RequiresAuthenticatedStream()
         {
             using X509Certificate2 clientCertificate = Configuration.Certificates.GetClientCertificate();
@@ -235,7 +235,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows | TestPlatforms.Android)]
         public async Task EndpointBinding_OmitsBindingForAnonymousSuiteMetadata()
         {
             (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
@@ -278,7 +278,7 @@ namespace System.Net.Security.Tests
         }
 
         [Fact]
-        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows | TestPlatforms.Android)]
         public async Task EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal()
         {
             using X509Certificate2 serverCertificate = Configuration.Certificates.GetServerCertificate();
