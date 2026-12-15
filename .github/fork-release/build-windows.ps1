@@ -2,6 +2,11 @@ $ErrorActionPreference = 'Stop'
 $env:DotNetUseShippingVersions = 'true'
 $env:DisableSourceLink = 'false'
 $env:EnableSourceControlManagerQueries = 'true'
+$revision = git rev-parse --verify HEAD
+if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$' -or ($env:GITHUB_SHA -and $env:GITHUB_SHA -cne $revision)) {
+    throw 'The runtime checkout does not match the requested commit.'
+}
+$revisionProperties = @("-p:RepositoryCommit=$revision", "-p:SourceRevisionId=$revision")
 $stage = $env:RELEASE_STAGE
 if (-not [IO.Path]::IsPathFullyQualified($stage) -or -not (Test-Path -LiteralPath $stage -PathType Container) -or @(Get-ChildItem -Force $stage).Count) {
     throw 'Set RELEASE_STAGE to an empty absolute directory.'
@@ -11,7 +16,7 @@ if ($version -notmatch '^8\.0\.\d+$') { throw "Unexpected source version $versio
 $shipping = Join-Path $PWD 'artifacts/packages/Release/Shipping'
 if (Test-Path $shipping) { throw 'Use a fresh checkout for Windows product packaging.' }
 
-& .\build.cmd -subset clr+libs+host+packs.product -c Release -arch x64
+& .\build.cmd -subset clr+libs+host+packs.product -c Release -arch x64 @revisionProperties
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 $files = New-Item -ItemType Directory -Path (Join-Path $stage 'files')
@@ -46,7 +51,7 @@ if ($quic.FileVersion -notlike '2.5.14*') { throw "Unexpected MsQuic version $($
 $installed
 python "$PSScriptRoot/test-runtime.py" $probe $version
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-& .\build.cmd -subset packs.installers -c Release -arch x64
+& .\build.cmd -subset packs.installers -c Release -arch x64 @revisionProperties
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 foreach ($name in 'dotnet-runtime','dotnet-host','dotnet-hostfxr','dotnet-targeting-pack','dotnet-apphost-pack') {
     Copy-Product "$name-$version-win-x64.msi" $files.FullName
