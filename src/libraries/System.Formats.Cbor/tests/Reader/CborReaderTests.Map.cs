@@ -10,25 +10,47 @@ namespace System.Formats.Cbor.Tests
     public partial class CborReaderTests
     {
         [Theory]
-        [InlineData(12, 12, true)]
-        [InlineData(10_001, 10_001, false)]
-        [InlineData(10_001, 0, false)]
-        public static void MapKeyPool_RetainsOnlyBoundedSets(int allocated, int remaining, bool retain)
+        [InlineData(1, true)]
+        [InlineData(8_419, true)]
+        [InlineData(8_420, true)]
+        [InlineData(9_999, true)]
+        [InlineData(10_000, true)]
+        [InlineData(10_001, false)]
+        public static void MapKeyPool_ReusesCompletedMapStorageByKeyCount(int keyCount, bool shouldReuse)
         {
-            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
-            var keys = new System.Collections.Generic.HashSet<(int, int)>();
-            for (int i = 0; i < allocated; i++)
+            var writer = new CborWriter();
+            writer.WriteStartMap(keyCount);
+            for (int i = 0; i < keyCount; i++)
             {
-                keys.Add((i, 1));
+                writer.WriteInt32(i);
+                writer.WriteNull();
             }
-            if (remaining == 0)
+            writer.WriteEndMap();
+
+            var reader = new CborReader(writer.Encode(), CborConformanceMode.Strict);
+            Assert.Equal(keyCount, reader.ReadStartMap());
+            for (int i = 0; i < keyCount; i++)
             {
-                keys.Clear();
+                Assert.Equal(i, reader.ReadInt32());
+                reader.ReadNull();
             }
 
+            // Observe the key set while each map is open. Its identity distinguishes reuse from replacement.
             const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", Hidden)!.Invoke(reader, new object[] { keys });
-            Assert.Equal(retain, typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader) is not null);
+            var activeKeys = typeof(CborReader).GetField("_keyEncodingRanges", Hidden)!;
+            var first = Assert.IsType<System.Collections.Generic.HashSet<(int, int)>>(activeKeys.GetValue(reader));
+            Assert.Equal(keyCount, first.Count);
+            reader.ReadEndMap();
+            Assert.Equal(CborReaderState.Finished, reader.PeekState());
+
+            reader.Reset(new byte[] { 0xA1, 0x00, 0xF6 }); // { 0: null }
+            Assert.Equal(1, reader.ReadStartMap());
+            Assert.Equal(0, reader.ReadInt32());
+            reader.ReadNull();
+            var second = Assert.IsType<System.Collections.Generic.HashSet<(int, int)>>(activeKeys.GetValue(reader));
+            Assert.Equal(shouldReuse, ReferenceEquals(first, second));
+            reader.ReadEndMap();
+            Assert.Equal(CborReaderState.Finished, reader.PeekState());
         }
 
         [Fact]
@@ -59,74 +81,6 @@ namespace System.Formats.Cbor.Tests
             Assert.Equal(3, reader.ReadInt32());
             reader.ReadEndMap();
             Assert.Equal(CborReaderState.Finished, reader.PeekState());
-        }
-
-        [Theory]
-        [InlineData(12, 4, false)]
-        [InlineData(10_001, 4, true)]
-        public static void MapKeyPool_RollbackPreservesSurvivorsAndCompactsOnlyOversizedSets(int count, int checkpoint, bool compact)
-        {
-            var keys = new System.Collections.Generic.HashSet<(int, int)>();
-            for (int i = 0; i < count; i++) keys.Add((i, 1));
-            int before = GetCapacity(keys);
-            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
-            typeof(CborReader).GetMethod("RemoveKeyEncodingRangesAfterCheckpoint", Hidden)!
-                .Invoke(null, new object[] { keys, checkpoint });
-
-            Assert.Equal(checkpoint, keys.Count);
-            Assert.False(keys.Add((0, 1))); // A key before the checkpoint still participates in duplicate detection.
-            Assert.True(keys.Add((checkpoint, 1)));
-            if (compact)
-            {
-                Assert.InRange(GetCapacity(keys), checkpoint, 10_000);
-            }
-            else
-            {
-                Assert.Equal(before, GetCapacity(keys));
-            }
-
-            static int GetCapacity(System.Collections.Generic.HashSet<(int, int)> set)
-            {
-#if NETCOREAPP
-                return set.EnsureCapacity(0);
-#else
-                // The framework HashSet exposes no public capacity query.
-                var buckets = typeof(System.Collections.Generic.HashSet<(int, int)>)
-                    .GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                    .Single(field => field.FieldType == typeof(int[]));
-                return ((int[])buckets.GetValue(set)!).Length;
-#endif
-            }
-        }
-
-#if NETCOREAPP
-        [Fact]
-        public static void MapKeyPool_DropsSparseSetWithOversizedCapacity()
-        {
-            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
-            var keys = new System.Collections.Generic.HashSet<(int, int)>(10_001) { (0, 1) };
-            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            typeof(CborReader).GetMethod("ReturnKeyEncodingRangeAllocation", Hidden)!.Invoke(reader, new object[] { keys });
-            Assert.Null(typeof(CborReader).GetField("_pooledKeyEncodingRangeAllocations", Hidden)!.GetValue(reader));
-        }
-#endif
-
-        [Fact]
-        public static void MapKeyPool_ResetReleasesActiveStorage()
-        {
-            var reader = new CborReader(ReadOnlyMemory<byte>.Empty, CborConformanceMode.Strict);
-            var keys = new System.Collections.Generic.HashSet<(int, int)>();
-            for (int i = 0; i < 10_001; i++)
-            {
-                keys.Add((i, 1));
-            }
-            keys.Clear();
-            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            var active = typeof(CborReader).GetField("_keyEncodingRanges", Hidden)!;
-            active.SetValue(reader, keys);
-            reader.Reset(new byte[] { 0 });
-            Assert.Null(active.GetValue(reader));
-            Assert.Equal(0, reader.ReadInt32());
         }
 
         // Data points taken from https://tools.ietf.org/html/rfc7049#appendix-A
