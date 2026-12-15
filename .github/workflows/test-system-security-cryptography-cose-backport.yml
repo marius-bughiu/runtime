@@ -1,0 +1,35 @@
+name: Test System.Security.Cryptography.Cose backport
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - "src/libraries/System.Security.Cryptography.Cose/**"
+      - "eng/testing/run-focused-net8-backport.sh"
+      - ".github/workflows/test-system-security-cryptography-cose-backport.yml"
+      - "global.json"
+      - "src/libraries/Common/src/System/HashCodeRandomization.cs"
+      - "src/libraries/System.Private.CoreLib/src/System/Marvin.cs"
+  push:
+    branches: [release/8.0]
+    paths:
+      - "src/libraries/System.Security.Cryptography.Cose/**"
+      - "eng/testing/run-focused-net8-backport.sh"
+      - ".github/workflows/test-system-security-cryptography-cose-backport.yml"
+      - "global.json"
+      - "src/libraries/Common/src/System/HashCodeRandomization.cs"
+      - "src/libraries/System.Private.CoreLib/src/System/Marvin.cs"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the .NET 8 source
+        run: >-
+          bash eng/testing/run-focused-net8-backport.sh
+          System.Security.Cryptography.Cose net8.0 System.Security.Cryptography.Cose.Tests net8.0
+          'FullyQualifiedName~IntegerLabel_RoundTripsThroughDictionary' 4
