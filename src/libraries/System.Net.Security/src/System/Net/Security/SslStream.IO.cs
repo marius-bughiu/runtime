@@ -82,10 +82,10 @@ namespace System.Net.Security
 
         private SecurityStatusPal EncryptData(ReadOnlyMemory<byte> buffer, ref byte[] outBuffer, out int outSize)
         {
-            ThrowIfExceptionalOrNotAuthenticated();
-
             lock (_handshakeLock)
             {
+                // A waiting writer must observe the outcome before using the context.
+                ThrowIfExceptionalOrNotAuthenticated();
                 if (_handshakeWaiter != null)
                 {
                     outSize = 0;
@@ -149,14 +149,27 @@ namespace System.Net.Security
         private async Task ReplyOnReAuthenticationAsync<TIOAdapter>(byte[]? buffer, CancellationToken cancellationToken)
             where TIOAdapter : IReadWriteAdapter
         {
+            bool succeeded = false;
             try
             {
                 await ForceAuthenticationAsync<TIOAdapter>(receiveFirst: false, buffer, cancellationToken).ConfigureAwait(false);
+                succeeded = true;
             }
             finally
             {
-                _handshakeWaiter!.SetResult(true);
-                _handshakeWaiter = null;
+                TaskCompletionSource<bool> waiter;
+                lock (_handshakeLock)
+                {
+                    // A throwing validation callback does not return a validation result.
+                    // Publish failure before removing the guard and waking any writers.
+                    if (!succeeded)
+                    {
+                        _handshakeCompleted = false;
+                    }
+                    waiter = _handshakeWaiter!;
+                    _handshakeWaiter = null;
+                }
+                waiter.SetResult(true);
             }
         }
 
@@ -164,6 +177,7 @@ namespace System.Net.Security
         private async Task RenegotiateAsync<TIOAdapter>(CancellationToken cancellationToken)
             where TIOAdapter : IReadWriteAdapter
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (Interlocked.CompareExchange(ref _nestedAuth, StreamInUse, StreamNotInUse) != StreamNotInUse)
             {
                 ObjectDisposedException.ThrowIf(_nestedAuth == StreamDisposed, this);
@@ -190,8 +204,11 @@ namespace System.Net.Security
                     throw new InvalidOperationException(SR.net_ssl_renegotiate_buffer);
                 }
 
-                _sslAuthenticationOptions.RemoteCertRequired = true;
-                _isRenego = true;
+                lock (_handshakeLock)
+                {
+                    _sslAuthenticationOptions.RemoteCertRequired = true;
+                    _isRenego = true;
+                }
 
 
                 SecurityStatusPal status = Renegotiate(out byte[]? nextmsg);
@@ -229,8 +246,19 @@ namespace System.Net.Security
 
                 CompleteHandshake(_sslAuthenticationOptions);
             }
+            catch when (_isRenego)
+            {
+                // Invalidate only a handshake that actually started. A rejected preflight
+                // or an explicit NoRenegotiation response leaves the original session usable.
+                _handshakeCompleted = false;
+                throw;
+            }
             finally
             {
+                lock (_handshakeLock)
+                {
+                    _isRenego = false;
+                }
                 if (_buffer.ActiveLength == 0)
                 {
                     _buffer.ReturnBuffer();
@@ -238,7 +266,6 @@ namespace System.Net.Security
 
                 _nestedRead = StreamNotInUse;
                 _nestedWrite = StreamNotInUse;
-                _isRenego = false;
                 // We will not release _nestedAuth at this point to prevent another renegotiation attempt.
             }
         }

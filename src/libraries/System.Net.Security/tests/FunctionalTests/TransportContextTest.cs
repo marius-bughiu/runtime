@@ -140,13 +140,24 @@ namespace System.Net.Security.Tests
 
         [ConditionalFact(typeof(TestConfiguration), nameof(TestConfiguration.SupportsRenegotiation))]
         [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.Windows)]
-        public async Task EndpointBinding_UnavailableDuringClientCertificateNegotiation()
+        public Task EndpointBinding_UnavailableDuringClientCertificateNegotiation() =>
+            CheckClientCertificateNegotiationAsync(throwFromClient: false);
+
+        [ConditionalFact(typeof(TestConfiguration), nameof(TestConfiguration.SupportsRenegotiation))]
+        [PlatformSpecific(TestPlatforms.Linux)]
+        public Task EndpointBinding_FailedPeerValidationInvalidatesBinding() =>
+            CheckClientCertificateNegotiationAsync(throwFromClient: true);
+
+        private static async Task CheckClientCertificateNegotiationAsync(bool throwFromClient)
         {
             using var timeout = new CancellationTokenSource(TestConfiguration.PassingTestTimeout);
             using X509Certificate2 certificate = Configuration.Certificates.GetClientCertificate();
             bool requested = false;
             bool validated = false;
             bool peerValidated = false;
+            var validating = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var finishValidation = new ManualResetEventSlim();
+            var validationError = new InvalidOperationException("Test validation callback stopped.");
 
             (SslStream client, SslStream server) = TestHelper.GetConnectedSslStreams();
             using (client)
@@ -164,6 +175,13 @@ namespace System.Net.Security.Tests
                         using ChannelBinding binding = peerContext.GetChannelBinding(ChannelBindingKind.Endpoint);
                         Assert.Null(binding);
                         peerValidated = requested;
+                        if (requested && throwFromClient)
+                        {
+                            validating.SetResult();
+                            finishValidation.Wait(timeout.Token);
+                            throw validationError;
+                        }
+
                         return true;
                     },
                     LocalCertificateSelectionCallback = (_, _, _, _, _) => certificate,
@@ -209,6 +227,32 @@ namespace System.Net.Security.Tests
                 var buffer = new byte[1];
                 ValueTask<int> read = client.ReadAsync(buffer, timeout.Token);
                 requested = true;
+                if (throwFromClient)
+                {
+                    // Hold a real callback on the peer read while another thread queries
+                    // the saved context. Neither operation should own the handshake lock
+                    // while waiting on user validation.
+                    Task negotiation = Task.Run(() => server.NegotiateClientCertificateAsync(timeout.Token));
+                    try
+                    {
+                        await validating.Task.WaitAsync(timeout.Token);
+                        using ChannelBinding binding = peerContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+                        Assert.Null(binding);
+                    }
+                    finally
+                    {
+                        finishValidation.Set();
+                    }
+
+                    IOException failure = await Assert.ThrowsAsync<IOException>(() => read.AsTask());
+                    Assert.Same(validationError, failure.InnerException);
+                    await negotiation.WaitAsync(timeout.Token);
+                    Assert.False(client.IsAuthenticated);
+                    using ChannelBinding afterFailure = peerContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+                    Assert.Null(afterFailure);
+                    return;
+                }
+
                 await server.NegotiateClientCertificateAsync(timeout.Token);
                 Assert.True(validated);
                 Assert.Equal(original, ReadEndpointBinding(server));
@@ -220,6 +264,52 @@ namespace System.Net.Security.Tests
                     Assert.True(peerValidated);
                 }
                 Assert.Equal(original, ReadEndpointBinding(client));
+            }
+        }
+
+        [ConditionalFact(typeof(TestConfiguration), nameof(TestConfiguration.SupportsRenegotiation))]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.Windows)]
+        public async Task EndpointBinding_CancelledNegotiationInvalidatesBinding()
+        {
+            using var timeout = new CancellationTokenSource(TestConfiguration.PassingTestTimeout);
+            (SslStream client, SslStream server) = TestHelper.GetConnectedSslStreams();
+            using (client)
+            using (server)
+            {
+                var clientOptions = new SslClientAuthenticationOptions
+                {
+                    TargetHost = "localhost",
+                    EnabledSslProtocols = SslProtocols.Tls12,
+                    RemoteCertificateValidationCallback = (_, peer, _, _) => TestConfiguration.ServerCertificate.Equals(peer),
+                };
+                var serverOptions = new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = TestConfiguration.ServerCertificate,
+                    EnabledSslProtocols = SslProtocols.Tls12,
+                };
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync(clientOptions, timeout.Token),
+                    server.AuthenticateAsServerAsync(serverOptions, timeout.Token));
+
+                TransportContext context = server.TransportContext;
+                byte[] original = ReadEndpointBinding(server);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    server.NegotiateClientCertificateAsync(new CancellationToken(canceled: true)));
+                Assert.Equal(original, ReadEndpointBinding(server));
+
+                // With no pending client read, the server waits for the peer after it
+                // starts negotiation. Cancel only once the initial binding is suspended.
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                Task pending = server.NegotiateClientCertificateAsync(stop.Token);
+                Assert.False(pending.IsCompleted);
+                using ChannelBinding during = context.GetChannelBinding(ChannelBindingKind.Endpoint);
+                Assert.Null(during);
+                stop.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(timeout.Token));
+                Assert.True(pending.IsCompleted);
+                Assert.False(server.IsAuthenticated);
+                using ChannelBinding afterCancellation = context.GetChannelBinding(ChannelBindingKind.Endpoint);
+                Assert.Null(afterCancellation);
             }
         }
 

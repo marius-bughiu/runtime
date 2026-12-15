@@ -50,7 +50,7 @@ jobs:
           import sys
           import xml.etree.ElementTree as ET
           results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
-          expected = {"EndpointBinding_UnavailableDuringClientCertificateNegotiation", "EndpointBinding_UpgradesDefaultPssHashToSha256", "EndpointBinding_UnavailableForMultiplePssHashes", "EndpointBinding_UsesRsaPssSignatureHash", "EndpointBinding_RequiresAuthenticatedStream", "EndpointBinding_RecognizesAnonymousCipherSuites", "EndpointBinding_OmitsBindingForAnonymousSuiteMetadata", "EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream", "EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal"}
+          expected = {"EndpointBinding_FailedPeerValidationInvalidatesBinding", "EndpointBinding_CancelledNegotiationInvalidatesBinding", "EndpointBinding_UnavailableDuringClientCertificateNegotiation", "EndpointBinding_UpgradesDefaultPssHashToSha256", "EndpointBinding_UnavailableForMultiplePssHashes", "EndpointBinding_UsesRsaPssSignatureHash", "EndpointBinding_RequiresAuthenticatedStream", "EndpointBinding_RecognizesAnonymousCipherSuites", "EndpointBinding_OmitsBindingForAnonymousSuiteMetadata", "EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream", "EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal"}
           assert {r.get("testName").rsplit(".", 1)[-1] for r in results} == expected
           assert len(results) == len(expected)
           for result in results:
@@ -95,12 +95,12 @@ jobs:
           Copy-Item $built $loaded -Force
           if ((Get-FileHash $built).Hash -ne (Get-FileHash $loaded).Hash) { throw 'TLS product DLL mismatch' }
           & "$sdk/dotnet.exe" test src/libraries/System.Net.Security/tests/FunctionalTests/System.Net.Security.Tests.csproj @props `
-            "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~TransportContextTest.EndpointBinding_&FullyQualifiedName!~EndpointBinding_UsesRsaPssSignatureHash&FullyQualifiedName!~EndpointBinding_UnavailableForMultiplePssHashes&FullyQualifiedName!~EndpointBinding_UpgradesDefaultPssHashToSha256' `
+            "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~TransportContextTest.EndpointBinding_&FullyQualifiedName!~EndpointBinding_FailedPeerValidationInvalidatesBinding&FullyQualifiedName!~EndpointBinding_UsesRsaPssSignatureHash&FullyQualifiedName!~EndpointBinding_UnavailableForMultiplePssHashes&FullyQualifiedName!~EndpointBinding_UpgradesDefaultPssHashToSha256' `
             --logger 'trx;LogFileName=regression.trx' --results-directory "$env:RUNNER_TEMP/results"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [xml]$trx = Get-Content "$env:RUNNER_TEMP/results/regression.trx" -Raw
           $cases = @($trx.TestRun.Results.UnitTestResult)
-          $expected = @('EndpointBinding_UnavailableDuringClientCertificateNegotiation', 'EndpointBinding_RequiresAuthenticatedStream', 'EndpointBinding_RecognizesAnonymousCipherSuites', 'EndpointBinding_OmitsBindingForAnonymousSuiteMetadata',
+          $expected = @('EndpointBinding_CancelledNegotiationInvalidatesBinding', 'EndpointBinding_UnavailableDuringClientCertificateNegotiation', 'EndpointBinding_RequiresAuthenticatedStream', 'EndpointBinding_RecognizesAnonymousCipherSuites', 'EndpointBinding_OmitsBindingForAnonymousSuiteMetadata',
             'EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream', 'EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal')
           $passed = @($cases | Where-Object outcome -eq 'Passed' | ForEach-Object { $_.testName.Split('.')[-1] })
           if ($cases.Count -ne $expected.Count -or (Compare-Object $expected $passed)) { throw "Unexpected passing cases: $passed" }

@@ -102,14 +102,14 @@ namespace System.Net.Security
 
         internal ChannelBinding? GetChannelBinding(ChannelBindingKind kind)
         {
-            ChannelBinding? result = null;
-            if (_securityContext != null)
+            // DecryptData starts peer renegotiation under this lock. Do not let the
+            // certificate change between the eligibility check and the native query.
+            lock (_handshakeLock)
             {
-                // IsAuthenticated can still describe the initial handshake. Explicit
-                // negotiation uses _isRenego, while a peer request sets _handshakeWaiter.
-                if (kind == ChannelBindingKind.Endpoint &&
-                    (!IsAuthenticated || _isRenego || _handshakeWaiter is not null ||
-                     IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite)))
+                if (_securityContext is null ||
+                    (kind == ChannelBindingKind.Endpoint &&
+                     (!IsAuthenticated || _isRenego || _handshakeWaiter is not null ||
+                      IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite))))
                 {
                     return null;
                 }
@@ -118,10 +118,8 @@ namespace System.Net.Security
                 ReadOnlyMemory<byte> encoded = _sslAuthenticationOptions.CertificateContext?.TargetCertificateData ?? default;
                 using X509Certificate2? serverCertificate = isServer && kind == ChannelBindingKind.Endpoint && !encoded.IsEmpty ?
                     new X509Certificate2(encoded.Span) : null;
-                result = SslStreamPal.QueryContextChannelBinding(_securityContext, kind, isServer, serverCertificate);
+                return SslStreamPal.QueryContextChannelBinding(_securityContext, kind, isServer, serverCertificate);
             }
-
-            return result;
         }
 
         internal int MaxDataSize
