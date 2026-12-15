@@ -45,5 +45,5 @@ jobs:
           $loaded = "$testHost/shared/Microsoft.NETCore.App/$version/System.Net.Sockets.dll"
           Copy-Item $built $loaded -Force
           if ((Get-FileHash $built).Hash -ne (Get-FileHash $loaded).Hash) { throw 'Sockets product DLL mismatch' }
-          .\dotnet.cmd test src/libraries/System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj @props "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~NativePacketMemory_|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_File_Success|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_FileStream_Success|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_FileStreamIsReleasedOnError'
+          & "$sdk/dotnet.exe" test src/libraries/System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj @props "-p:NetCoreAppCurrentTestHostPath=$testHost/" --filter 'FullyQualifiedName~NativePacketMemory_|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_File_Success|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_FileStream_Success|FullyQualifiedName~SendPacketsAsync.SendPacketsElement_FileStreamIsReleasedOnError'
           exit $LASTEXITCODE
