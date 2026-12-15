@@ -678,17 +678,19 @@ namespace System.IO.Compression
             return uncompressedStream;
         }
 
-        private static long GetCompressedDataLength(CompressionMethodValues method, long compressedSize, long uncompressedSize) =>
-            method == CompressionMethodValues.Stored ? Math.Min(compressedSize, uncompressedSize) : compressedSize;
+        private static Stream OpenCompressedDataStream(Stream archive, long offset, CompressionMethodValues method, long compressedSize, long uncompressedSize)
+        {
+            // Stored entries pass through unchanged. Bound reads by both declared lengths.
+            long length = method == CompressionMethodValues.Stored ? Math.Min(compressedSize, uncompressedSize) : compressedSize;
+            return new SubReadStream(archive, offset, length);
+        }
 
         private Stream OpenInReadMode(bool checkOpenable)
         {
             if (checkOpenable)
                 ThrowIfNotOpenable(needToUncompress: true, needToLoadIntoMemory: false);
 
-            // Stored entries pass through unchanged. Bound reads by both declared lengths.
-            long length = GetCompressedDataLength(CompressionMethod, _compressedSize, _uncompressedSize);
-            Stream compressedStream = new SubReadStream(_archive.ArchiveStream, OffsetOfCompressedData, length);
+            Stream compressedStream = OpenCompressedDataStream(_archive.ArchiveStream, OffsetOfCompressedData, CompressionMethod, _compressedSize, _uncompressedSize);
             return GetDataDecompressor(compressedStream);
         }
 

@@ -18,9 +18,14 @@ namespace System.IO.Compression.Tests
         {
             const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic;
             Type methodType = typeof(ZipArchiveEntry).GetNestedType("CompressionMethodValues", Hidden)!;
-            var getLength = typeof(ZipArchiveEntry).GetMethod("GetCompressedDataLength", Hidden | System.Reflection.BindingFlags.Static)!;
-            object actual = getLength.Invoke(null, new object[] { Enum.ToObject(methodType, method), compressed, uncompressed })!;
-            Assert.Equal(expected, (long)actual);
+            var open = typeof(ZipArchiveEntry).GetMethod("OpenCompressedDataStream", Hidden | System.Reflection.BindingFlags.Static)!;
+            using var storage = new MemoryStream(new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+            using var stream = (Stream)open.Invoke(null, new object[] { storage, 1L, Enum.ToObject(methodType, method), compressed, uncompressed })!;
+            using var result = new MemoryStream();
+            stream.CopyTo(result);
+            Assert.Equal(expected, result.Length);
+            Assert.Equal(storage.ToArray().AsSpan(1, (int)expected).ToArray(), result.ToArray());
+            Assert.Equal(-1, stream.ReadByte());
         }
 
         [Theory]
