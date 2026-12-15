@@ -33,7 +33,7 @@ namespace System
 
         public static int GetRandomizedHashCode(this int value)
         {
-            ReadOnlySpan<int> data = [value];
+            ReadOnlySpan<int> data = stackalloc int[1] { value };
             return Marvin.ComputeHash32(MemoryMarshal.AsBytes(data), Marvin.DefaultSeed);
         }
     }
