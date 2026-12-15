@@ -105,7 +105,9 @@ namespace System.Net.Security
             ChannelBinding? result = null;
             if (_securityContext != null)
             {
-                if (kind == ChannelBindingKind.Endpoint && IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite))
+                // A saved TransportContext can outlive the authenticated connection.
+                if (kind == ChannelBindingKind.Endpoint &&
+                    (!IsAuthenticated || IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite)))
                 {
                     return null;
                 }

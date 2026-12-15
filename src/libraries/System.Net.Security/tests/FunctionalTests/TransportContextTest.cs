@@ -72,6 +72,51 @@ namespace System.Net.Security.Tests
 
         [Fact]
         [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
+        public async Task EndpointBinding_RequiresAuthenticatedStream()
+        {
+            using X509Certificate2 clientCertificate = Configuration.Certificates.GetClientCertificate();
+            bool checkedDuringValidation = false;
+            bool ValidateClient(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors)
+            {
+                var stream = Assert.IsType<SslStream>(sender);
+                Assert.False(stream.IsAuthenticated);
+                AssertUnavailable(stream.TransportContext);
+                checkedDuringValidation = true;
+                return clientCertificate.Equals(certificate);
+            }
+
+            static void AssertUnavailable(TransportContext context)
+            {
+                using ChannelBinding binding = context.GetChannelBinding(ChannelBindingKind.Endpoint);
+                Assert.Null(binding);
+            }
+
+            TransportContext clientContext, serverContext;
+            (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
+            using (clientStream)
+            using (serverStream)
+            using (var client = new SslStream(clientStream, false, (_, cert, _, _) => TestConfiguration.ServerCertificate.Equals(cert)))
+            using (var server = new SslStream(serverStream, false, ValidateClient))
+            {
+                clientContext = client.TransportContext;
+                serverContext = server.TransportContext;
+                AssertUnavailable(clientContext);
+                AssertUnavailable(serverContext);
+
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync("localhost", new X509CertificateCollection { clientCertificate }, SslProtocols.None, false),
+                    server.AuthenticateAsServerAsync(TestConfiguration.ServerCertificate, true, SslProtocols.None, false));
+
+                Assert.True(checkedDuringValidation);
+                Assert.Equal(ReadEndpointBinding(client), ReadEndpointBinding(server));
+            }
+
+            AssertUnavailable(clientContext);
+            AssertUnavailable(serverContext);
+        }
+
+        [Fact]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.OSX | TestPlatforms.Windows)]
         public async Task EndpointBinding_OmitsBindingForAnonymousSuiteMetadata()
         {
             (Stream clientStream, Stream serverStream) = TestHelper.GetConnectedStreams();
