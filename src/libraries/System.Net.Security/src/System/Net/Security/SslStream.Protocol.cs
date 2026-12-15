@@ -105,9 +105,10 @@ namespace System.Net.Security
             ChannelBinding? result = null;
             if (_securityContext != null)
             {
-                // A saved TransportContext can outlive the authenticated connection.
+                // IsAuthenticated still describes the initial handshake while the server
+                // validates a subsequently requested client certificate.
                 if (kind == ChannelBindingKind.Endpoint &&
-                    (!IsAuthenticated || IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite)))
+                    (!IsAuthenticated || _isRenego || IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite)))
                 {
                     return null;
                 }

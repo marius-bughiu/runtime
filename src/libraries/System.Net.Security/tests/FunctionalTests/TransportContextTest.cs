@@ -9,6 +9,7 @@ using System.Security.Authentication.ExtendedProtection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -134,6 +135,64 @@ namespace System.Net.Security.Tests
                 }
 
                 Assert.Equal(expected, ReadEndpointBinding(server));
+            }
+        }
+
+        [ConditionalFact(typeof(TestConfiguration), nameof(TestConfiguration.SupportsRenegotiation))]
+        [PlatformSpecific(TestPlatforms.Linux | TestPlatforms.Windows)]
+        public async Task EndpointBinding_UnavailableDuringClientCertificateNegotiation()
+        {
+            using var timeout = new CancellationTokenSource(TestConfiguration.PassingTestTimeout);
+            using X509Certificate2 certificate = Configuration.Certificates.GetClientCertificate();
+            bool requested = false;
+            bool validated = false;
+
+            (SslStream client, SslStream server) = TestHelper.GetConnectedSslStreams();
+            using (client)
+            using (server)
+            {
+                TransportContext context = server.TransportContext;
+                var clientOptions = new SslClientAuthenticationOptions
+                {
+                    TargetHost = "localhost",
+                    EnabledSslProtocols = SslProtocols.Tls12,
+                    RemoteCertificateValidationCallback = (_, peer, _, _) => TestConfiguration.ServerCertificate.Equals(peer),
+                    LocalCertificateSelectionCallback = (_, _, _, _, _) => certificate,
+                };
+                var serverOptions = new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = TestConfiguration.ServerCertificate,
+                    EnabledSslProtocols = SslProtocols.Tls12,
+                    RemoteCertificateValidationCallback = (_, peer, _, _) =>
+                    {
+                        if (!requested)
+                        {
+                            return peer is null;
+                        }
+
+                        Assert.Equal(certificate, peer);
+                        using ChannelBinding binding = context.GetChannelBinding(ChannelBindingKind.Endpoint);
+                        Assert.Null(binding);
+                        validated = true;
+                        return true;
+                    },
+                };
+
+                await TestConfiguration.WhenAllOrAnyFailedWithTimeout(
+                    client.AuthenticateAsClientAsync(clientOptions, timeout.Token),
+                    server.AuthenticateAsServerAsync(serverOptions, timeout.Token));
+
+                byte[] original = ReadEndpointBinding(server);
+                Assert.Null(server.RemoteCertificate);
+                var buffer = new byte[1];
+                ValueTask<int> read = client.ReadAsync(buffer, timeout.Token);
+                requested = true;
+                await server.NegotiateClientCertificateAsync(timeout.Token);
+                Assert.True(validated);
+                Assert.Equal(original, ReadEndpointBinding(server));
+                await server.WriteAsync(new byte[] { 1 }, timeout.Token);
+                Assert.Equal(1, await read);
+                Assert.Equal((byte)1, buffer[0]);
             }
         }
 
