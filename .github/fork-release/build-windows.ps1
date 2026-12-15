@@ -21,7 +21,7 @@ function Copy-Product([string]$name, [string]$destination) {
     Copy-Item -LiteralPath $matches[0].FullName -Destination $destination
 }
 Copy-Product $archive $files.FullName
-foreach ($id in 'Microsoft.NETCore.App.Runtime.win-x64','Microsoft.NETCore.App.Host.win-x64','Microsoft.NETCore.App.Ref') {
+foreach ($id in 'Microsoft.NETCore.App.Runtime.win-x64','Microsoft.NETCore.App.Host.win-x64','Microsoft.NETCore.App.Ref','Microsoft.NETCore.App.Crossgen2.win-x64') {
     Copy-Product "$id.$version.nupkg" $packages.FullName
 }
 
