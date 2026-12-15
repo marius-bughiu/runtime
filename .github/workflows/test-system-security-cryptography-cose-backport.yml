@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [release/8.0]
     paths:
+      - "eng/packaging.targets"
+      - "eng/testing/verify-servicing-package.py"
       - "src/libraries/System.Security.Cryptography.Cose/**"
       - "eng/testing/run-focused-net8-backport.sh"
       - ".github/workflows/test-system-security-cryptography-cose-backport.yml"
@@ -12,6 +14,8 @@ on:
   push:
     branches: [release/8.0]
     paths:
+      - "eng/packaging.targets"
+      - "eng/testing/verify-servicing-package.py"
       - "src/libraries/System.Security.Cryptography.Cose/**"
       - "eng/testing/run-focused-net8-backport.sh"
       - ".github/workflows/test-system-security-cryptography-cose-backport.yml"
@@ -28,6 +32,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify the stable package and assembly versions on every target
+        run: python eng/testing/verify-servicing-package.py System.Security.Cryptography.Cose 8.0.116 8.0.0.2
       - name: Build and verify the .NET 8 source
         run: >-
           bash eng/testing/run-focused-net8-backport.sh
