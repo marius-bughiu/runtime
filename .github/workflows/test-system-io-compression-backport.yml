@@ -1,0 +1,31 @@
+name: Test System.IO.Compression backport
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - "src/libraries/System.IO.Compression/**"
+      - "eng/testing/run-focused-net8-backport.sh"
+      - ".github/workflows/test-system-io-compression-backport.yml"
+      - "global.json"
+  push:
+    branches: [release/8.0]
+    paths:
+      - "src/libraries/System.IO.Compression/**"
+      - "eng/testing/run-focused-net8-backport.sh"
+      - ".github/workflows/test-system-io-compression-backport.yml"
+      - "global.json"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the .NET 8 source
+        run: >-
+          bash eng/testing/run-focused-net8-backport.sh
+          System.IO.Compression net8.0-unix System.IO.Compression.Tests net8.0-unix
+          'FullyQualifiedName~StoredEntry_StopsAtDeclaredLength|FullyQualifiedName~CompressedDataLength_RespectsCompressionMethod' 8
