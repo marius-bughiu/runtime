@@ -4,6 +4,11 @@ on:
     branches: [release/8.0]
     paths:
       - src/native/libs/System.Security.Cryptography.Native/**
+      - src/native/libs/build-native.sh
+      - src/native/libs/CMakeLists.txt
+      - src/native/libs/Common/**
+      - eng/native/**
+      - global.json
       - src/libraries/System.Security.Cryptography/tests/openssl-ocsp/**
       - src/libraries/System.Security.Cryptography/tests/X509Certificates/RevocationTests/**
       - .github/workflows/linux-ocsp-verification.yml
@@ -11,7 +16,11 @@ permissions:
   contents: read
 jobs:
   regression:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,22 +35,33 @@ jobs:
           sdk="$DOTNET_INSTALL_DIR"
           version=$("$sdk/dotnet" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" && $2 ~ /^8[.]0[.]/ {print $2}' | sort -V | tail -1)
           test -n "$version"
-          refs="$sdk/packs/Microsoft.NETCore.App.Ref/$version/ref/net8.0/"
-          test -d "$refs"
+          pack=$(find "$sdk/packs/Microsoft.NETCore.App.Ref" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^8[.]0[.][0-9]+$' | sort -V | tail -1)
+          refs="$sdk/packs/Microsoft.NETCore.App.Ref/$pack/ref/net8.0/"
+          test -f "$refs/System.Runtime.dll"
           host="$RUNNER_TEMP/fork-testhost"
           mkdir -p "$host/shared/Microsoft.NETCore.App"
           cp -a "$sdk/dotnet" "$sdk/host" "$host/"
           cp -a "$sdk/shared/Microsoft.NETCore.App/$version" "$host/shared/Microsoft.NETCore.App/"
           props=(-p:UseLocalTargetingRuntimePack=false "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
+          sudo apt-get update -qq
+          sudo apt-get install -y libkrb5-dev libssl-dev libicu-dev zlib1g-dev
+          openssl version
+          # The direct-link objects support deterministic native return-code checks.
           native="$RUNNER_TEMP/native-crypto"
           cmake -S src/native/libs/System.Security.Cryptography.Native -B "$native" \
             -DLOCAL_BUILD=ON -DGEN_SHARED_LIB=OFF -DSTATIC_LIB_DESTINATION=.
           cmake --build "$native" --target objlib --parallel 3
           bash src/libraries/System.Security.Cryptography/tests/openssl-ocsp/run.sh "$native/CMakeFiles/objlib.dir"
           library=libSystem.Security.Cryptography.Native.OpenSsl.so
-          cc -shared -Wl,-z,defs -o "$native/$library" "$native"/CMakeFiles/objlib.dir/*.o -lssl -lcrypto
-          install -m 755 "$native/$library" "$host/shared/Microsoft.NETCore.App/$version/$library"
-          cmp "$native/$library" "$host/shared/Microsoft.NETCore.App/$version/$library"
+          # Run the managed suite with the same portable shim configuration used for Release.
+          src/native/libs/build-native.sh -release -configureonly -outconfig ocsp-portable
+          obj=artifacts/obj/native/ocsp-portable
+          grep -E '^FEATURE_DISTRO_AGNOSTIC_SSL:[^=]+=(1|ON|TRUE)$' "$obj/CMakeCache.txt"
+          cmake --build "$obj" --target System.Security.Cryptography.Native.OpenSsl --parallel 3
+          portable="$obj/System.Security.Cryptography.Native/$library"
+          test -f "$portable"
+          install -m 755 "$portable" "$host/shared/Microsoft.NETCore.App/$version/$library"
+          cmp "$portable" "$host/shared/Microsoft.NETCore.App/$version/$library"
           ./dotnet.sh test src/libraries/System.Security.Cryptography/tests/System.Security.Cryptography.Tests.csproj \
             -c Release -f net8.0-unix -p:TestScope=outerloop "${props[@]}" "-p:NetCoreAppCurrentTestHostPath=$host/" \
             --filter 'FullyQualifiedName~DelegatedOcspResponder_ValidStatusWithAdditionalChainCandidate|FullyQualifiedName=System.Security.Cryptography.X509Certificates.Tests.RevocationTests.DynamicRevocationTests.NothingRevoked' \
