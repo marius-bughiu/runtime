@@ -59,13 +59,45 @@ namespace System.Text.Json.Serialization.Tests
             var field = typeof(JsonTypeInfo).GetField(cacheName, BindingFlags.Instance | BindingFlags.NonPublic)!;
             Assert.Empty((Array?)field.GetValue(typeInfo) ?? Array.Empty<object>());
             Assert.NotNull(JsonSerializer.Deserialize(json, model, options));
-            var refs = (Array?)field.GetValue(typeInfo);
-            bool containsName = refs?.Cast<object>().Any(entry =>
+            Assert.Equal(shouldCache, CacheContainsName(typeInfo, field, name));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public static void MappedPropertyCache_LongNamesCanUseFastLookup(bool constructorParameter)
+        {
+            string name = new string('é', 129); // 258 UTF-8 bytes.
+            Type model = constructorParameter ? typeof(ParameterizedCacheModel) : typeof(CacheBoundaryModel);
+            var resolver = new DefaultJsonTypeInfoResolver();
+            resolver.Modifiers.Add(metadata =>
+            {
+                if (metadata.Type == model)
+                {
+                    Assert.Single(metadata.Properties).Name = name;
+                }
+            });
+            var options = new JsonSerializerOptions { TypeInfoResolver = resolver };
+            options.MakeReadOnly();
+            JsonTypeInfo info = options.GetTypeInfo(model);
+            string cacheName = constructorParameter ? "_parameterRefsSorted" : "_propertyRefsSorted";
+            var field = typeof(JsonTypeInfo).GetField(cacheName, BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.False(CacheContainsName(info, field, name));
+
+            string json = "{" + JsonSerializer.Serialize(name) + ":42}";
+            object value = JsonSerializer.Deserialize(json, model, options)!;
+            Assert.Equal(42, value is ParameterizedCacheModel parameterized ? parameterized.Known : ((CacheBoundaryModel)value).Known);
+            Assert.True(CacheContainsName(info, field, name));
+        }
+
+        private static bool CacheContainsName(JsonTypeInfo info, FieldInfo field, string name)
+        {
+            var refs = (Array?)field.GetValue(info);
+            return refs?.Cast<object>().Any(entry =>
             {
                 byte[] cachedName = (byte[])entry.GetType().GetField("NameFromJson")!.GetValue(entry)!;
                 return Encoding.UTF8.GetString(cachedName) == name;
             }) == true;
-            Assert.Equal(shouldCache, containsName);
         }
 
         private sealed class CacheBoundaryModel { public int Known { get; set; } }
