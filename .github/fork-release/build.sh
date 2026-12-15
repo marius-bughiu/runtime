@@ -7,7 +7,7 @@ revision=$(git rev-parse --verify HEAD)
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "${GITHUB_SHA:-$revision}" == "$revision" ]] || {
     echo "The runtime checkout does not match the requested commit." >&2; exit 1;
 }
-revision_properties=("-p:RepositoryCommit=$revision" "-p:SourceRevisionId=$revision")
+revision_properties=(-p:RepositoryType=git -p:RepositoryUrl=https://github.com/marius-bughiu/runtime "-p:RepositoryCommit=$revision" "-p:SourceRevisionId=$revision")
 stage=${RELEASE_STAGE:?Set RELEASE_STAGE to an empty absolute directory}
 [[ "$stage" == /* && -d "$stage" && -z "$(ls -A -- "$stage")" ]]
 [[ "$(uname -s)-$(uname -m)" == Linux-x86_64 ]]

@@ -7,7 +7,7 @@ $revision = git rev-parse --verify HEAD
 if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$' -or ($env:GITHUB_SHA -and $env:GITHUB_SHA -cne $revision)) {
     throw 'The runtime checkout does not match the requested commit.'
 }
-$revisionProperties = @("-p:RepositoryCommit=$revision", "-p:SourceRevisionId=$revision")
+$revisionProperties = @('-p:RepositoryType=git', '-p:RepositoryUrl=https://github.com/marius-bughiu/runtime', "-p:RepositoryCommit=$revision", "-p:SourceRevisionId=$revision")
 $stage = $env:RELEASE_STAGE
 if (-not [IO.Path]::IsPathFullyQualified($stage) -or -not (Test-Path -LiteralPath $stage -PathType Container) -or @(Get-ChildItem -Force $stage).Count) {
     throw 'Set RELEASE_STAGE to an empty absolute directory.'
