@@ -146,17 +146,26 @@ namespace System.Net.Security.Tests
             using X509Certificate2 certificate = Configuration.Certificates.GetClientCertificate();
             bool requested = false;
             bool validated = false;
+            bool peerValidated = false;
 
             (SslStream client, SslStream server) = TestHelper.GetConnectedSslStreams();
             using (client)
             using (server)
             {
                 TransportContext context = server.TransportContext;
+                TransportContext peerContext = client.TransportContext;
                 var clientOptions = new SslClientAuthenticationOptions
                 {
                     TargetHost = "localhost",
                     EnabledSslProtocols = SslProtocols.Tls12,
-                    RemoteCertificateValidationCallback = (_, peer, _, _) => TestConfiguration.ServerCertificate.Equals(peer),
+                    RemoteCertificateValidationCallback = (_, peer, _, _) =>
+                    {
+                        Assert.Equal(TestConfiguration.ServerCertificate, peer);
+                        using ChannelBinding binding = peerContext.GetChannelBinding(ChannelBindingKind.Endpoint);
+                        Assert.Null(binding);
+                        peerValidated = requested;
+                        return true;
+                    },
                     LocalCertificateSelectionCallback = (_, _, _, _, _) => certificate,
                 };
                 var serverOptions = new SslServerAuthenticationOptions
@@ -183,7 +192,20 @@ namespace System.Net.Security.Tests
                     server.AuthenticateAsServerAsync(serverOptions, timeout.Token));
 
                 byte[] original = ReadEndpointBinding(server);
+                Assert.Equal(original, ReadEndpointBinding(client));
                 Assert.Null(server.RemoteCertificate);
+
+                if (OperatingSystem.IsLinux())
+                {
+                    // OpenSSL revalidates the peer during renegotiation. Keep the same trusted
+                    // fixture on the wire and clear only the cached equality shortcut so that
+                    // the client must run its validation callback again.
+                    FieldInfo cached = typeof(SslStream).GetField("_remoteCertificate", BindingFlags.Instance | BindingFlags.NonPublic);
+                    Assert.NotNull(cached);
+                    using var previous = Assert.IsType<X509Certificate2>(cached.GetValue(client));
+                    cached.SetValue(client, null);
+                }
+
                 var buffer = new byte[1];
                 ValueTask<int> read = client.ReadAsync(buffer, timeout.Token);
                 requested = true;
@@ -193,6 +215,11 @@ namespace System.Net.Security.Tests
                 await server.WriteAsync(new byte[] { 1 }, timeout.Token);
                 Assert.Equal(1, await read);
                 Assert.Equal((byte)1, buffer[0]);
+                if (OperatingSystem.IsLinux())
+                {
+                    Assert.True(peerValidated);
+                }
+                Assert.Equal(original, ReadEndpointBinding(client));
             }
         }
 

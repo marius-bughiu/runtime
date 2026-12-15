@@ -105,10 +105,11 @@ namespace System.Net.Security
             ChannelBinding? result = null;
             if (_securityContext != null)
             {
-                // IsAuthenticated still describes the initial handshake while the server
-                // validates a subsequently requested client certificate.
+                // IsAuthenticated can still describe the initial handshake. Explicit
+                // negotiation uses _isRenego, while a peer request sets _handshakeWaiter.
                 if (kind == ChannelBindingKind.Endpoint &&
-                    (!IsAuthenticated || _isRenego || IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite)))
+                    (!IsAuthenticated || _isRenego || _handshakeWaiter is not null ||
+                     IsAnonymousCipherSuite(_connectionInfo.TlsCipherSuite)))
                 {
                     return null;
                 }
