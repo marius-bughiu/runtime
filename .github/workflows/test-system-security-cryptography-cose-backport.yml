@@ -1,0 +1,68 @@
+name: Test System.Security.Cryptography.Cose backport
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - "eng/packaging.targets"
+      - "eng/testing/verify-servicing-package.py"
+      - "src/libraries/System.Security.Cryptography.Cose/**"
+      - "eng/testing/run-focused-net8-backport.sh"
+      - ".github/workflows/test-system-security-cryptography-cose-backport.yml"
+      - "global.json"
+      - "src/libraries/Common/src/System/HashCodeRandomization.cs"
+      - "src/libraries/System.Private.CoreLib/src/System/Marvin.cs"
+  push:
+    branches: [release/8.0]
+    paths:
+      - "eng/packaging.targets"
+      - "eng/testing/verify-servicing-package.py"
+      - "src/libraries/System.Security.Cryptography.Cose/**"
+      - "eng/testing/run-focused-net8-backport.sh"
+      - ".github/workflows/test-system-security-cryptography-cose-backport.yml"
+      - "global.json"
+      - "src/libraries/Common/src/System/HashCodeRandomization.cs"
+      - "src/libraries/System.Private.CoreLib/src/System/Marvin.cs"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the stable package and assembly versions on every target
+        run: python eng/testing/verify-servicing-package.py System.Security.Cryptography.Cose 8.0.116 8.0.0.2
+      - name: Build and verify the .NET 8 source
+        run: >-
+          bash eng/testing/run-focused-net8-backport.sh
+          System.Security.Cryptography.Cose net8.0 System.Security.Cryptography.Cose.Tests net8.0
+          'FullyQualifiedName~CoseHeaderLabelTests' 9
+  framework:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the net462 library on .NET Framework
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'src/libraries/System.Security.Cryptography.Cose'
+          .\dotnet.cmd build "$project/src/System.Security.Cryptography.Cose.csproj" -c Release -f net462
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $results = Join-Path $env:RUNNER_TEMP 'labels-trx'
+          .\dotnet.cmd test "$project/tests/System.Security.Cryptography.Cose.Tests.csproj" -c Release -f net48 --filter 'FullyQualifiedName~CoseHeaderLabelTests' --results-directory "$results" --logger 'trx;LogFileName=labels.trx'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $product = 'artifacts/bin/System.Security.Cryptography.Cose/Release/net462/System.Security.Cryptography.Cose.dll'
+          $loaded = 'artifacts/bin/System.Security.Cryptography.Cose.Tests/Release/net48/System.Security.Cryptography.Cose.dll'
+          if ((Get-FileHash $product).Hash -ne (Get-FileHash $loaded).Hash) { throw 'COSE product DLL mismatch' }
+          [xml]$trx = Get-Content (Join-Path $results 'labels.trx') -Raw
+          $cases = $trx.TestRun.Results.UnitTestResult
+          $integerCases = @($cases | Where-Object testName -like '*IntegerLabel_RoundTripsThroughDictionary*')
+          $stringCases = @($cases | Where-Object testName -like '*DownlevelStringLabel_UsesTheSeededOrdinalHash*')
+          if ($integerCases.Count -ne 4 -or $stringCases.Count -ne 3 -or @($cases | Where-Object outcome -ne 'Passed').Count) {
+            throw 'All four integer and three string regressions must execute, and all header-label tests must pass'
+          }
