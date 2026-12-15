@@ -5,7 +5,7 @@ on:
     paths:
       - NuGet.config
       - eng/Versions.props
-      - src/libraries/System.Net.Quic/src/**
+      - src/libraries/System.Net.Quic/**
       - Directory.Build.props
       - global.json
       - eng/targetingpacks.targets
@@ -16,7 +16,7 @@ on:
     paths:
       - NuGet.config
       - eng/Versions.props
-      - src/libraries/System.Net.Quic/src/**
+      - src/libraries/System.Net.Quic/**
       - Directory.Build.props
       - global.json
       - eng/targetingpacks.targets

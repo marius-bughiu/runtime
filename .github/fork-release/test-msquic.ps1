@@ -93,6 +93,36 @@ public static class MsQuicSmokeTest
     }
     [MsQuicSmokeTest]::Check($staged)
     Write-Output "Verified the staged $hostArch runtime pack and opened and closed MsQuic API v2 at $staged."
+
+    # Use a private test host. The Windows implementation loads msquic.dll beside System.Net.Quic.dll.
+    $runtime = Get-ChildItem -LiteralPath "$sdk/shared/Microsoft.NETCore.App" -Directory |
+        Where-Object { $_.Name -match '^8\.0\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'coreclr.dll') -PathType Leaf) } |
+        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    if (!$runtime) { throw "No installed .NET 8 runtime found under $sdk." }
+    $testHost = Join-Path $scratch.FullName 'quic-host'
+    $shared = "$testHost/shared/Microsoft.NETCore.App"
+    New-Item $shared -ItemType Directory -Force | Out-Null
+    Copy-Item "$sdk/dotnet.exe" $testHost
+    Copy-Item "$sdk/host" $testHost -Recurse
+    Copy-Item $runtime.FullName "$shared/" -Recurse
+    $managed = Join-Path $root 'artifacts/bin/System.Net.Quic/Release/net8.0-windows/System.Net.Quic.dll'
+    foreach ($asset in @($managed, $staged)) {
+        $loaded = Join-Path "$shared/$($runtime.Name)" (Split-Path $asset -Leaf)
+        Copy-Item $asset $loaded -Force
+        if ((Get-FileHash $asset).Hash -ne (Get-FileHash $loaded).Hash) { throw "Test host asset mismatch for $asset" }
+    }
+    $tests = Join-Path $root 'src/libraries/System.Net.Quic/tests/FunctionalTests/System.Net.Quic.Functional.Tests.csproj'
+    $case = 'System.Net.Quic.Tests.QuicStreamTests.BasicTest'
+    $results = Join-Path $scratch.FullName 'results'
+    & "$sdk/dotnet.exe" test $tests -f net8.0-windows @properties "-p:NetCoreAppCurrentTestHostPath=$testHost/" `
+        --filter "FullyQualifiedName=$case" --results-directory $results --logger 'trx;LogFileName=roundtrip.trx'
+    if ($LASTEXITCODE) { throw 'Windows QUIC stream test failed.' }
+    [xml]$trx = Get-Content "$results/roundtrip.trx" -Raw
+    $cases = @($trx.TestRun.Results.UnitTestResult)
+    if ($cases.Count -ne 1 -or $cases[0].testName -ne $case -or $cases[0].outcome -ne 'Passed') {
+        throw 'Expected one passing .NET 8 QUIC stream round-trip test.'
+    }
+    Write-Output "Verified $case with the staged $hostArch runtime pack."
 } finally {
     $scratch.Delete($true)
 }
