@@ -2,7 +2,8 @@ name: Validate Mono and WebAssembly servicing
 on:
   pull_request:
     branches: [release/8.0]
-    paths:
+    paths: &workload_paths
+      - 'global.json'
       - '.github/fork-release/workload-checks/**'
       - '.github/workflows/mono-workload-servicing.yml'
       - 'eng/Versions.props'
@@ -10,6 +11,9 @@ on:
       - 'src/mono/**'
       - 'src/tasks/MonoTargetsTasks/**'
       - 'src/tests/Regressions/coreclr/MonoStaticStructRoots/**'
+  push:
+    branches: [release/8.0]
+    paths: *workload_paths
   workflow_dispatch:
 permissions:
   contents: read
