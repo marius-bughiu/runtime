@@ -66,5 +66,5 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build clang llvm lld libicu-dev zlib1g-dev libkrb5-dev
-          ./build.sh mono -os "$TARGET_OS" -arch wasm -c Release
+          ./build.sh mono+libs -os "$TARGET_OS" -arch wasm -c Release
           python3 .github/fork-release/workload-checks/check-zones.py "$TARGET_OS"
