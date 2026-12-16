@@ -23,6 +23,7 @@ jobs:
           persist-credentials: false
       - name: Build the .NET 8 Mono SDK package
         run: |
+          ./eng/common/build.sh --restore --projects src/tasks/MonoTargetsTasks/MonoTargetsTasks.csproj
           ./dotnet.sh build src/tasks/MonoTargetsTasks/MonoTargetsTasks.csproj -c Release
           ./dotnet.sh msbuild src/mono/nuget/Microsoft.NET.Runtime.MonoTargets.Sdk/Microsoft.NET.Runtime.MonoTargets.Sdk.pkgproj -restore -t:Build -p:Configuration=Release -p:RepositoryCommit="$GITHUB_SHA" -p:SourceRevisionId="$GITHUB_SHA"
       - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
