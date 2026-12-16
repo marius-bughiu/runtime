@@ -38,6 +38,23 @@ namespace System.Net.Quic.Tests
         }
 
         [Fact]
+        public async Task LocalConnectionOptionsCallbackRunsOnThreadPool()
+        {
+            QuicListenerOptions options = CreateQuicListenerOptions();
+            var getOptions = options.ConnectionOptionsCallback;
+            options.ConnectionOptionsCallback = (connection, hello, token) =>
+            {
+                Assert.True(Thread.CurrentThread.IsThreadPoolThread);
+                return getOptions(connection, hello, token);
+            };
+
+            await using QuicListener listener = await CreateQuicListener(options);
+            ValueTask<QuicConnection> connecting = CreateQuicConnection(listener.LocalEndPoint);
+            await using QuicConnection server = await listener.AcceptConnectionAsync();
+            await using QuicConnection client = await connecting;
+        }
+
+        [Fact]
         public async Task BasicTest()
         {
             await RunClientServer(
