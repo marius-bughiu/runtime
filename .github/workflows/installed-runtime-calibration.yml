@@ -1,0 +1,94 @@
+name: Calibrate packaged runtime contracts
+on:
+  push:
+    branches: [validation/8.0.1160-installed-runtime-contracts]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            producer: dotnet
+            run: '49676746638'
+            artifact: '16945704397'
+            sha: 24660ad8dbd6182e9099d05879235282ca59325f
+            stamp: b455eab3a099cbec2bbd8e5b1b4703177c325284
+            archive_hash: 6dd20616db501e29791be1dc055a694ae5f518abbb79c1d666e4e555ca938689
+          - os: windows-2022
+            producer: installer
+            run: '49664527471'
+            artifact: '16938986455'
+            sha: 096425f194ef577680999601e5bddcbd9f9ec1df
+            stamp: 6668c0b45b16f04e590bbcc69c8b153b04dcc45e
+            archive_hash: 011e56e19b4e062d8754155f4ccc765b07b1073de6b6f9d56028dd5084f0a1a3
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    env:
+      FIXTURE_SHA: a63b219444d428c2888c468f3bf0fe895a293e4b
+      RUNTIME_STAMP: ${{ matrix.stamp }}
+      BUILD_SHA: ${{ matrix.sha }}
+      BUILD_RUN: https://github.com/marius-bughiu/${{ matrix.producer }}/actions/runs/${{ matrix.run }}
+      ARCHIVE_SHA: ${{ matrix.archive_hash }}
+      EXE_SHA: c7e68c29a0468fe2ba62bed88b13fcc477a9a60262e64e6bf0ab95cb65fd1d54
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: proof
+          sparse-checkout: .github/fork-release/installed-runtime
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          ref: ${{ env.FIXTURE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          repository: marius-bughiu/${{ matrix.producer }}
+          run-id: ${{ matrix.run }}
+          artifact-ids: ${{ matrix.artifact }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: candidate
+      - name: Install Linux SDK and test dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=$(realpath candidate/files/*.tar.gz)
+          echo "$ARCHIVE_SHA  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/installed"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/installed"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libkrb5-dev libssl-dev libicu-dev zlib1g-dev
+          echo "SDK_ROOT=$RUNNER_TEMP/installed" >> "$GITHUB_ENV"
+          echo "SDK_ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - name: Install the canonical Windows EXE
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem candidate/files/*.zip).FullName
+          $exe = (Get-ChildItem candidate/files/*.exe).FullName
+          $root = Join-Path $env:ProgramFiles dotnet
+          if ((Get-FileHash $exe).Hash -ne $env:EXE_SHA -or (Get-FileHash $zip).Hash -ne $env:ARCHIVE_SHA) { throw 'Input digest mismatch' }
+          if (Test-Path "$root/shared/Microsoft.NETCore.App/8.0.1160") { throw 'Candidate version is already present' }
+          $process = Start-Process -FilePath $exe -ArgumentList @('/install','/quiet','/norestart','/log',"$env:RUNNER_TEMP/install.log") -Wait -PassThru
+          if ($process.ExitCode -notin @(0,3010)) { throw "Installer exit $($process.ExitCode)" }
+          "SDK_ROOT=$root" >> $env:GITHUB_ENV
+          "SDK_EXE=$exe" >> $env:GITHUB_ENV
+          "SDK_ARCHIVE=$zip" >> $env:GITHUB_ENV
+      - name: Verify installed runtime advisory contracts
+        shell: pwsh
+        run: |
+          $arguments = @('--root',$env:SDK_ROOT,'--source','source','--archive',$env:SDK_ARCHIVE,'--archive-sha256',$env:ARCHIVE_SHA,'--fixture-sha',$env:FIXTURE_SHA,'--runtime-stamp',$env:RUNTIME_STAMP,'--build-run',$env:BUILD_RUN,'--build-sha',$env:BUILD_SHA,'--out',"receipts/installed-runtime-$($env:RUNNER_OS.ToLower()).json")
+          if ($env:RUNNER_OS -eq 'Windows') { $arguments += @('--exe',$env:SDK_EXE,'--exe-sha256',$env:EXE_SHA) }
+          python proof/.github/fork-release/installed-runtime/installed_runtime.py @arguments
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: calibration-${{ matrix.os }}
+          path: receipts/*.json
+          if-no-files-found: error
