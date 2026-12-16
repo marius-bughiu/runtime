@@ -25,6 +25,11 @@ with tempfile.TemporaryDirectory() as temp:
     manifest = d / 'runtime.json'
     manifest.write_text(json.dumps({'items': {'_MonoRuntimeAvailableComponents': [{'Identity':'diagnostics', 'Flavor':'desktop'}], 'EmccDefaultExportedFunctions': ['_main']}}))
     project = ET.Element('Project')
+    wasm_builders = list((root / 'artifacts/bin/WasmAppBuilder').rglob('net8.0/WasmAppBuilder.dll'))
+    if len(wasm_builders) != 1:
+        raise ValueError(f'Cannot identify the built WebAssembly tasks assembly: {wasm_builders}')
+    properties = ET.SubElement(project, 'PropertyGroup')
+    ET.SubElement(properties, 'WasmAppBuilderTasksAssemblyPath').text = str(wasm_builders[0])
     ET.SubElement(project, 'Import', Project=str(props))
     ET.SubElement(project, 'Import', Project=str(wasm))
     verify = ET.SubElement(project, 'Target', Name='Verify')
