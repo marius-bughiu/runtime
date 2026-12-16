@@ -80,8 +80,10 @@ def verify_payload(archive, modules):
         name = name.replace('\\','/').removeprefix('./')
         names.add(name)
         if name.endswith('.deps.json'):
-            with op() as f: deps.update(k.split('/')[0].casefold() for k in json.load(f).get('libraries', {}))
-        if name.startswith(BITS):
+            with op() as f: data=f.read()
+            deps.update(k.split('/')[0].casefold() for k in json.loads(data).get('libraries', {}))
+            if name.startswith(BITS): hashes[name[len(BITS):]]=hashlib.sha256(data).hexdigest()
+        elif name.startswith(BITS):
             with op() as f: hashes[name[len(BITS):]] = digest(f)
     if zipfile.is_zipfile(archive):
         with zipfile.ZipFile(archive) as z:
