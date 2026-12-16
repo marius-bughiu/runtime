@@ -22,3 +22,15 @@ jobs:
           persist-credentials: false
       - name: Restore each .NET 8 build project and inspect its target graphs
         run: python3 .github/fork-release/record-pkcs.py
+      - name: Record PKCS supplied by the actual bootstrap MSBuild host
+        shell: pwsh
+        run: |
+          $root = (Get-Content 'artifacts/toolset/sdk.txt' -Raw).Trim()
+          $version = (& "$root/dotnet" --version).Trim()
+          $folder = Join-Path $root "sdk/$version"
+          $deps = Get-Content (Join-Path $folder 'MSBuild.deps.json') -Raw | ConvertFrom-Json -AsHashtable
+          $selected = @($deps.libraries.Keys | Where-Object { $_ -like 'System.Security.Cryptography.Pkcs/*' })
+          foreach ($item in $selected) { Write-Output "Bootstrap MSBuild dependency $item" }
+          $file = Get-Item (Join-Path $folder 'System.Security.Cryptography.Pkcs.dll')
+          Write-Output "$($file.FullName) version $($file.VersionInfo.ProductVersion) SHA256 $((Get-FileHash $file).Hash)"
+
