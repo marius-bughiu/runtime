@@ -33,9 +33,10 @@ with tempfile.TemporaryDirectory() as temp:
         ET.SubElement(element, 'Output', TaskParameter=output, ItemName=group)
     ET.SubElement(verify, 'Error', Condition="'@(Components)' != 'diagnostics' Or '%(Components.Flavor)' != 'desktop' Or '@(Functions)' != '_main'", Text='Unexpected task output')
     ET.ElementTree(project).write(d / 'test.proj')
-    sdk8 = Path((root / 'artifacts/toolset/sdk.txt').read_text().strip()) / 'dotnet'
-    for dotnet in [str(sdk8), shutil.which('dotnet')]:
-        version = subprocess.check_output([dotnet, '--version'], cwd=d, text=True).strip()
-        flags = ['-mt'] if int(version.split('.')[0]) >= 11 else []
-        subprocess.run([dotnet, 'msbuild', 'test.proj', '-t:Verify', '-nologo', *flags], cwd=d, check=True)
-        print(f'Verified {packages[0].name} manifest task outputs on SDK {version} {flags}')
+    for dotnet, directory, expected_major in [(str(root / 'dotnet.sh'), root, 8), (shutil.which('dotnet'), d, 11)]:
+        version = subprocess.check_output([dotnet, '--version'], cwd=directory, text=True).strip()
+        if int(version.split('.')[0]) != expected_major:
+            raise ValueError(f'Expected SDK major {expected_major}, selected {version}')
+        flags = ['-mt'] if expected_major == 11 else []
+        subprocess.run([dotnet, 'msbuild', str(d / 'test.proj'), '-t:Verify', '-nologo', *flags], cwd=directory, check=True)
+        print(f'Verified {packages[0].name} manifest task outputs on SDK {version} {flags}', flush=True)
