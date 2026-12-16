@@ -116,14 +116,16 @@ public static class MsQuicSmokeTest
     }
     $tests = Join-Path $root 'src/libraries/System.Net.Quic/tests/FunctionalTests/System.Net.Quic.Functional.Tests.csproj'
     $case = 'System.Net.Quic.Tests.QuicStreamTests.BasicTest'
+    $configCase = 'System.Net.Quic.Tests.QuicStreamTests.LocalServerCertificateConfiguresQuic'
     $results = Join-Path $scratch.FullName 'results'
     & "$sdk/dotnet.exe" test $tests -f net8.0-windows @properties "-p:NetCoreAppCurrentTestHostPath=$testHost/" `
-        --filter "FullyQualifiedName=$case" --results-directory $results --logger 'trx;LogFileName=roundtrip.trx'
+        --filter "FullyQualifiedName=$case|FullyQualifiedName=$configCase" --results-directory $results --logger 'trx;LogFileName=roundtrip.trx'
     if ($LASTEXITCODE) { throw 'Windows QUIC stream test failed.' }
     [xml]$trx = Get-Content "$results/roundtrip.trx" -Raw
     $cases = @($trx.TestRun.Results.UnitTestResult)
-    if ($cases.Count -ne 1 -or $cases[0].testName -ne $case -or $cases[0].outcome -ne 'Passed') {
-        throw 'Expected one passing .NET 8 QUIC stream round-trip test.'
+    $passed = @($cases | Where-Object outcome -eq 'Passed' | ForEach-Object testName)
+    if ($cases.Count -ne 2 -or (Compare-Object @($case, $configCase) $passed)) {
+        throw 'Expected both the local configuration and stream round-trip tests to pass.'
     }
     Write-Output "Verified $case with the staged $hostArch runtime pack."
 } finally {

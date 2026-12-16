@@ -21,6 +21,16 @@ namespace System.Net.Quic.Tests
         public QuicStreamTests(ITestOutputHelper output) : base(output) { }
 
         [Fact]
+        public void LocalServerCertificateConfiguresQuic()
+        {
+            Type config = typeof(QuicConnection).Assembly.GetType("System.Net.Quic.MsQuicConfiguration", throwOnError: true);
+            var create = config.GetMethod("Create", new[] { typeof(QuicServerConnectionOptions), typeof(string) });
+            // Construct a local native configuration to surface any platform error before starting a connection.
+            using var handle = (System.Runtime.InteropServices.SafeHandle)create.Invoke(null, new object[] { CreateQuicServerOptions(), "localhost" });
+            Assert.False(handle.IsInvalid);
+        }
+
+        [Fact]
         public async Task BasicTest()
         {
             await RunClientServer(
