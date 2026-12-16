@@ -16,6 +16,7 @@ def main():
         raise ValueError(f'The runtime archive did not record the checked-out source {sha} and product {version}')
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
+        (work / "ServicingChecks.cs").write_bytes((root / ".github/fork-release/runtime-probe/ServicingChecks.cs").read_bytes())
         project = work / "RuntimeProbe.csproj"
         project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
                            '<OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>'
@@ -37,6 +38,7 @@ buffer.Position = 0;
 using (var zip = new ZipArchive(buffer, ZipArchiveMode.Read))
 using (var entry = zip.GetEntry("hello.json")!.Open())
     if (JsonSerializer.Deserialize<int>(entry) != 116) throw new Exception("Managed round trip failed");
+ServicingChecks.Run(args[2]);
 Console.WriteLine($"Executed managed code on {Environment.Version} from {typeof(object).Assembly.Location}");
 ''')
         windows = os.name == 'nt'
@@ -46,7 +48,7 @@ Console.WriteLine($"Executed managed code on {Environment.Version} from {typeof(
         subprocess.run([str(wrapper), 'build', str(project), '-c', 'Release', '--nologo'], env=builder, check=True)
         host = runtime / ('dotnet.exe' if windows else 'dotnet')
         corelib = runtime / 'shared' / 'Microsoft.NETCore.App' / version / 'System.Private.CoreLib.dll'
-        subprocess.run([str(host), str(work / 'bin/Release/net8.0/RuntimeProbe.dll'), version, str(corelib)],
+        subprocess.run([str(host), str(work / 'bin/Release/net8.0/RuntimeProbe.dll'), version, str(corelib), str(runtime)],
                        env={**os.environ, 'DOTNET_ROOT': str(runtime), 'DOTNET_MULTILEVEL_LOOKUP': '0'}, check=True)
 
 

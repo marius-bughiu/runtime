@@ -1,0 +1,24 @@
+name: Verify runtime build dependency resolution
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - '.github/fork-release/record-pkcs.py'
+      - '.github/workflows/inspect-runtime-build-dependencies.yml'
+      - 'eng/Versions.props'
+      - 'src/tasks/Crossgen2Tasks/**'
+      - 'src/tasks/installer.tasks/**'
+      - 'src/installer/tests/Microsoft.DotNet.CoreSetup.Packaging.Tests/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore each .NET 8 build project and inspect its target graphs
+        run: python3 .github/fork-release/record-pkcs.py
