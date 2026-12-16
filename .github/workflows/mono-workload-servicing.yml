@@ -1,0 +1,76 @@
+name: Validate Mono and WebAssembly servicing
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths: &workload_paths
+      - 'global.json'
+      - '.github/fork-release/workload-checks/**'
+      - '.github/workflows/mono-workload-servicing.yml'
+      - 'eng/Versions.props'
+      - 'eng/Version.Details.xml'
+      - 'src/mono/**'
+      - 'src/tasks/MonoTargetsTasks/**'
+      - 'src/tests/Regressions/coreclr/MonoStaticStructRoots/**'
+  push:
+    branches: [release/8.0]
+    paths: *workload_paths
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manifests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the .NET 8 Mono SDK package
+        run: |
+          ./eng/common/build.sh --restore --projects "$PWD/src/tasks/MonoTargetsTasks/MonoTargetsTasks.csproj"
+          ./dotnet.sh build src/tasks/WorkloadBuildTasks/WorkloadBuildTasks.csproj -c Release
+          ./dotnet.sh build src/tasks/WasmAppBuilder/WasmAppBuilder.csproj -c Release -f net8.0
+          ./dotnet.sh build src/tasks/MonoTargetsTasks/MonoTargetsTasks.csproj -c Release
+          ./dotnet.sh msbuild src/mono/nuget/Microsoft.NET.Runtime.MonoTargets.Sdk/Microsoft.NET.Runtime.MonoTargets.Sdk.pkgproj -restore -t:Build -p:Configuration=Release -p:RepositoryCommit="$GITHUB_SHA" -p:SourceRevisionId="$GITHUB_SHA"
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Exercise task registrations from the built package on .NET 8 and current MSBuild
+        run: python3 .github/fork-release/workload-checks/test-manifests.py
+  mono:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install runtime build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang llvm lld libicu-dev libssl-dev libkrb5-dev zlib1g-dev liblttng-ust-dev libunwind-dev
+      - name: Build the Mono runtime and run the static-root check
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build.sh mono+libs+clr.hosts -c Release
+          src/tests/build.sh mono release -test:Regressions/coreclr/MonoStaticStructRoots/MonoStaticStructRoots.csproj
+          tests="$PWD/artifacts/tests/coreclr/linux.x64.Release"
+          bash "$tests/Regressions/coreclr/MonoStaticStructRoots/MonoStaticStructRoots/MonoStaticStructRoots.sh" -coreroot="$tests/Tests/Core_Root"
+  timezone:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [browser, wasi]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the target runtime and verify its embedded zone data
+        env:
+          TARGET_OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang llvm lld libicu-dev zlib1g-dev libkrb5-dev
+          ./build.sh mono+libs -os "$TARGET_OS" -arch wasm -c Release
+          python3 .github/fork-release/workload-checks/check-zones.py "$TARGET_OS"
