@@ -10,7 +10,7 @@ internal static class ServicingChecks
     public static void Run(string runtimeDirectory)
     {
         string notices = File.ReadAllText(Path.Combine(runtimeDirectory, "ThirdPartyNotices.txt"));
-        foreach (string required in new[] { "2021 csFastFloat authors", "License notice for ICU", "1995-2016 International Business Machines", "Copyright 2006-2011, the V8 project authors" })
+        foreach (string required in new[] { "2021 csFastFloat authors", "2012-2016, Yann Collet", "License notice for ICU", "1995-2016 International Business Machines", "Copyright 2006-2011, the V8 project authors" })
         {
             if (!notices.Contains(required, StringComparison.Ordinal))
                 throw new InvalidDataException($"Missing installed attribution for {required}.");
