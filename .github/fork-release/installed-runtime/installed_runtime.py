@@ -38,7 +38,8 @@ def cases():
                'Zip64SingleField_', 'Zip64ExtendedFields_'], 18, ['System.IO.Compression.dll']),
         group([8], SECURITY, TFM,
               ['EndpointBinding_RequiresAuthenticatedStream','EndpointBinding_MatchesOnBothEndsOfServerAuthenticatedStream',
-               'EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal'], 3, ['System.Net.Security.dll']),
+               'EndpointBinding_MutualTlsUsesServerCertificateAfterCallerDisposal',
+               'SslStream_NegotiateClientCertificate_IsMutuallyAuthenticatedCorrect'], 6, ['System.Net.Security.dll']),
         group([10], 'System.Text.Json/tests/System.Text.Json.Tests/System.Text.Json.Tests.csproj','net8.0',
               ['UnmappedPropertyCache_', 'MappedPropertyCache_LongNamesCanUseFastLookup', 'FlagsNameCache_HonorsLengthBoundary'],
               12, ['System.Text.Json.dll'])]
@@ -128,15 +129,22 @@ def run_suite(g, root, source, scratch, hook, expected):
         require(launcher.is_file(), f'Pinned repository CLI not found: {launcher}')
     references=root/'packs/Microsoft.NETCore.App.Ref'/VERSION/'ref/net8.0'
     require((references/'System.Runtime.dll').is_file(), 'Missing installed reference pack')
+    # Apply the hook only to VSTest's testhost. The build also runs compiler
+    # processes on earlier frameworks that cannot load a net8 observation hook.
+    template=ET.parse(source/'eng/testing/.runsettings')
+    configuration=template.find('RunConfiguration')
+    require(configuration is not None, 'Missing repository VSTest configuration')
+    environment=ET.SubElement(configuration,'EnvironmentVariables')
+    for key,value in {'DOTNET_ROOT':root,'DOTNET_ROOT_X64':root,'DOTNET_MULTILEVEL_LOOKUP':'0',
+                      'DOTNET_STARTUP_HOOKS':hook,'FOREVER_TEST_RECEIPTS':observations,'FOREVER_TEST_ASSEMBLY':assembly}.items():
+        ET.SubElement(environment,key).text=str(value)
+    settings=folder/'observed.runsettings'
+    template.write(settings, encoding='utf-8', xml_declaration=True)
     args=[str(launcher), 'test',str(project),'-c','Release','-f',g['tfm'],'-p:UseLocalTargetingRuntimePack=false',
           '-p:MicrosoftNetCoreAppRefPackRefDir='+str(references)+os.sep,'-p:NetCoreAppCurrentTestHostPath='+str(root)+os.sep,
+          '-p:RunSettingsInputFilePath='+str(settings),
           *g['properties'],'--filter',filter_,'--results-directory',str(folder),'--logger','trx;LogFileName=tests.trx']
-    # The .NET 8 test CLI treats an argument ending in .dll as a direct VSTest
-    # input, even inside --environment. Inherit the hook from the environment.
-    for k,v in {'DOTNET_ROOT':str(root),'DOTNET_ROOT_X64':str(root),'DOTNET_MULTILEVEL_LOOKUP':'0'}.items():
-        args+=['--environment',k+'='+v]
-    env={**os.environ,'DOTNET_STARTUP_HOOKS':str(hook),'FOREVER_TEST_RECEIPTS':str(observations),'FOREVER_TEST_ASSEMBLY':assembly}
-    subprocess.run(args,cwd=source,env=env,check=True)
+    subprocess.run(args,cwd=source,check=True)
     results=ET.parse(folder/'tests.trx').findall('.//{*}UnitTestResult')
     tests=[r.get('testName') for r in results]
     require(len(tests)>=g['minimum'] and all(r.get('outcome')=='Passed' for r in results), f'Incomplete tests: {tests}')
