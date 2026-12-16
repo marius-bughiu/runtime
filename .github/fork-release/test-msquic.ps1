@@ -84,6 +84,8 @@ public static class MsQuicSmokeTest
         '-p:UseLocalTargetingRuntimePack=false', "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
     & "$sdk/dotnet.exe" build $project -f net8.0-windows @properties
     if ($LASTEXITCODE) { throw 'Windows System.Net.Quic build failed.' }
+    & "$sdk/dotnet.exe" build "$root/src/libraries/System.Net.Security/src/System.Net.Security.csproj" -f net8.0-windows @properties
+    if ($LASTEXITCODE) { throw 'Windows System.Net.Security build failed.' }
 
     $pack = & "$sdk/dotnet.exe" msbuild $project -nologo -p:TargetFramework=net8.0-windows @properties -getProperty:MicrosoftNetCoreAppRuntimePackNativeDir
     if ($LASTEXITCODE -or !$pack) { throw 'Could not resolve the runtime pack native directory.' }
@@ -106,21 +108,26 @@ public static class MsQuicSmokeTest
     Copy-Item "$sdk/host" $testHost -Recurse
     Copy-Item $runtime.FullName "$shared/" -Recurse
     $managed = Join-Path $root 'artifacts/bin/System.Net.Quic/Release/net8.0-windows/System.Net.Quic.dll'
-    foreach ($asset in @($managed, $staged)) {
+    $security = Join-Path $root 'artifacts/bin/System.Net.Security/Release/net8.0-windows/System.Net.Security.dll'
+    foreach ($asset in @($managed, $security, $staged)) {
         $loaded = Join-Path "$shared/$($runtime.Name)" (Split-Path $asset -Leaf)
         Copy-Item $asset $loaded -Force
         if ((Get-FileHash $asset).Hash -ne (Get-FileHash $loaded).Hash) { throw "Test host asset mismatch for $asset" }
     }
+    $env:FOREVER_TEST_SECURITY_SHA256 = (Get-FileHash $security).Hash
     $tests = Join-Path $root 'src/libraries/System.Net.Quic/tests/FunctionalTests/System.Net.Quic.Functional.Tests.csproj'
     $case = 'System.Net.Quic.Tests.QuicStreamTests.BasicTest'
+    $configCase = 'System.Net.Quic.Tests.QuicStreamTests.LocalServerCertificateConfiguresQuic'
+    $callbackCase = 'System.Net.Quic.Tests.QuicStreamTests.LocalConnectionOptionsCallbackRunsOnThreadPool'
     $results = Join-Path $scratch.FullName 'results'
     & "$sdk/dotnet.exe" test $tests -f net8.0-windows @properties "-p:NetCoreAppCurrentTestHostPath=$testHost/" `
-        --filter "FullyQualifiedName=$case" --results-directory $results --logger 'trx;LogFileName=roundtrip.trx'
+        --filter "FullyQualifiedName=$case|FullyQualifiedName=$configCase|FullyQualifiedName=$callbackCase" --results-directory $results --logger 'trx;LogFileName=roundtrip.trx'
     if ($LASTEXITCODE) { throw 'Windows QUIC stream test failed.' }
     [xml]$trx = Get-Content "$results/roundtrip.trx" -Raw
     $cases = @($trx.TestRun.Results.UnitTestResult)
-    if ($cases.Count -ne 1 -or $cases[0].testName -ne $case -or $cases[0].outcome -ne 'Passed') {
-        throw 'Expected one passing .NET 8 QUIC stream round-trip test.'
+    $passed = @($cases | Where-Object outcome -eq 'Passed' | ForEach-Object testName)
+    if ($cases.Count -ne 3 -or (Compare-Object @($case, $configCase, $callbackCase) $passed)) {
+        throw 'Expected the local configuration, callback scheduling and stream round-trip tests to pass.'
     }
     Write-Output "Verified $case with the staged $hostArch runtime pack."
 } finally {

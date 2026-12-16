@@ -6,6 +6,7 @@ on:
       - NuGet.config
       - eng/Versions.props
       - src/libraries/System.Net.Quic/**
+      - src/libraries/System.Net.Security/src/**
       - Directory.Build.props
       - global.json
       - eng/targetingpacks.targets
@@ -17,6 +18,7 @@ on:
       - NuGet.config
       - eng/Versions.props
       - src/libraries/System.Net.Quic/**
+      - src/libraries/System.Net.Security/src/**
       - Directory.Build.props
       - global.json
       - eng/targetingpacks.targets

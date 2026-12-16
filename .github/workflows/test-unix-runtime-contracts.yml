@@ -1,0 +1,45 @@
+name: Validate Unix runtime contracts
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - '.github/fork-release/runtime-probe/*.c'
+      - '.github/workflows/test-unix-runtime-contracts.yml'
+      - 'src/native/minipal/getexepath.h'
+      - 'src/native/libs/System.Net.Security.Native/**'
+  push:
+    branches: [release/8.0]
+    paths:
+      - '.github/fork-release/runtime-probe/*.c'
+      - '.github/workflows/test-unix-runtime-contracts.yml'
+      - 'src/native/minipal/getexepath.h'
+      - 'src/native/libs/System.Net.Security.Native/**'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify native path selection and explicit GSS mechanism policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y libkrb5-dev
+          probe=.github/fork-release/runtime-probe
+          clang -std=gnu11 -Isrc/native "$probe/unix-path.c" -o "$RUNNER_TEMP/check-path"
+          "$RUNNER_TEMP/check-path"
+          echo 'Three native host path contracts passed.'
+          mkdir "$RUNNER_TEMP/gss-config"
+          touch "$RUNNER_TEMP/gss-config/pal_config.h"
+          gss=src/native/libs/System.Net.Security.Native
+          clang -std=gnu11 -O2 -ffunction-sections -fdata-sections \
+            -I"$RUNNER_TEMP/gss-config" -Isrc/native -Isrc/native/libs/Common -I"$gss" \
+            "$gss/pal_gssapi.c" "$probe/gss-selection.c" -Wl,--gc-sections,-wrap,gss_acquire_cred \
+            -lgssapi_krb5 -o "$RUNNER_TEMP/check-gss"
+          "$RUNNER_TEMP/check-gss"
+          echo 'Negotiate, Kerberos and NTLM package selection passed with the local GSS test double.'
