@@ -27,6 +27,7 @@ tar -xzf "$archive" -C "$scratch/runtime"
 DOTNET_ROOT="$scratch/runtime" DOTNET_MULTILEVEL_LOOKUP=0 "$scratch/runtime/dotnet" --list-runtimes > "$scratch/inventory"
 grep -Fq "Microsoft.NETCore.App $version [" "$scratch/inventory"
 python3 .github/fork-release/test-runtime.py "$scratch/runtime" "$version"
+python3 .github/fork-release/check-debugger.py "$scratch/runtime" "$version"
 
 # Verify the actual runtime, reference and apphost NuGets using the upstream packaging suite.
 ./dotnet.sh test src/installer/tests/Microsoft.DotNet.CoreSetup.Packaging.Tests/Microsoft.DotNet.CoreSetup.Packaging.Tests.csproj \

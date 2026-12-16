@@ -38,7 +38,11 @@ buffer.Position = 0;
 using (var zip = new ZipArchive(buffer, ZipArchiveMode.Read))
 using (var entry = zip.GetEntry("hello.json")!.Open())
     if (JsonSerializer.Deserialize<int>(entry) != 116) throw new Exception("Managed round trip failed");
+if (System.Runtime.GCSettings.IsServerGC != (args[3] == "1") ||
+    Convert.ToBoolean(GC.GetConfigurationVariables()["ConcurrentGC"]) != (args[4] == "1"))
+    throw new Exception($"Unexpected collector configuration for server={args[3]}, concurrent={args[4]}");
 ServicingChecks.Run(args[2]);
+Console.WriteLine($"Verified ordinary compacting collection with server={args[3]}, concurrent={args[4]}");
 Console.WriteLine($"Executed managed code on {Environment.Version} from {typeof(object).Assembly.Location}");
 ''')
         windows = os.name == 'nt'
@@ -48,8 +52,11 @@ Console.WriteLine($"Executed managed code on {Environment.Version} from {typeof(
         subprocess.run([str(wrapper), 'build', str(project), '-c', 'Release', '--nologo'], env=builder, check=True)
         host = runtime / ('dotnet.exe' if windows else 'dotnet')
         corelib = runtime / 'shared' / 'Microsoft.NETCore.App' / version / 'System.Private.CoreLib.dll'
-        subprocess.run([str(host), str(work / 'bin/Release/net8.0/RuntimeProbe.dll'), version, str(corelib), str(runtime)],
-                       env={**os.environ, 'DOTNET_ROOT': str(runtime), 'DOTNET_MULTILEVEL_LOOKUP': '0'}, check=True)
+        for server, concurrent in [('0', '0'), ('0', '1'), ('1', '0'), ('1', '1')]:
+            settings = {**os.environ, 'DOTNET_ROOT': str(runtime), 'DOTNET_MULTILEVEL_LOOKUP': '0',
+                        'DOTNET_PROCESSOR_COUNT': '2', 'DOTNET_gcServer': server, 'DOTNET_gcConcurrent': concurrent}
+            subprocess.run([str(host), str(work / 'bin/Release/net8.0/RuntimeProbe.dll'), version, str(corelib),
+                            str(runtime), server, concurrent], env=settings, check=True)
 
 
 if __name__ == '__main__':
