@@ -84,6 +84,8 @@ public static class MsQuicSmokeTest
         '-p:UseLocalTargetingRuntimePack=false', "-p:MicrosoftNetCoreAppRefPackRefDir=$refs")
     & "$sdk/dotnet.exe" build $project -f net8.0-windows @properties
     if ($LASTEXITCODE) { throw 'Windows System.Net.Quic build failed.' }
+    & "$sdk/dotnet.exe" build "$root/src/libraries/System.Net.Security/src/System.Net.Security.csproj" -f net8.0-windows @properties
+    if ($LASTEXITCODE) { throw 'Windows System.Net.Security build failed.' }
 
     $pack = & "$sdk/dotnet.exe" msbuild $project -nologo -p:TargetFramework=net8.0-windows @properties -getProperty:MicrosoftNetCoreAppRuntimePackNativeDir
     if ($LASTEXITCODE -or !$pack) { throw 'Could not resolve the runtime pack native directory.' }
@@ -106,7 +108,8 @@ public static class MsQuicSmokeTest
     Copy-Item "$sdk/host" $testHost -Recurse
     Copy-Item $runtime.FullName "$shared/" -Recurse
     $managed = Join-Path $root 'artifacts/bin/System.Net.Quic/Release/net8.0-windows/System.Net.Quic.dll'
-    foreach ($asset in @($managed, $staged)) {
+    $security = Join-Path $root 'artifacts/bin/System.Net.Security/Release/net8.0-windows/System.Net.Security.dll'
+    foreach ($asset in @($managed, $security, $staged)) {
         $loaded = Join-Path "$shared/$($runtime.Name)" (Split-Path $asset -Leaf)
         Copy-Item $asset $loaded -Force
         if ((Get-FileHash $asset).Hash -ne (Get-FileHash $loaded).Hash) { throw "Test host asset mismatch for $asset" }
