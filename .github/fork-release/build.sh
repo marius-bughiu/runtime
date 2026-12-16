@@ -28,6 +28,22 @@ DOTNET_ROOT="$scratch/runtime" DOTNET_MULTILEVEL_LOOKUP=0 "$scratch/runtime/dotn
 grep -Fq "Microsoft.NETCore.App $version [" "$scratch/inventory"
 python3 .github/fork-release/test-runtime.py "$scratch/runtime" "$version"
 
+# Verify the actual runtime, reference and apphost NuGets using the upstream packaging suite.
+./dotnet.sh test src/installer/tests/Microsoft.DotNet.CoreSetup.Packaging.Tests/Microsoft.DotNet.CoreSetup.Packaging.Tests.csproj \
+    -c Release "${revision_properties[@]}" -p:SkipBuildingSharedFrameworkTestDependencies=true \
+    --filter 'FullyQualifiedName~Microsoft.DotNet.CoreSetup.Packaging.Tests.NETCoreTests' \
+    --logger "trx;LogFileName=runtime-packaging.trx" --results-directory "$scratch"
+python3 - "$scratch/runtime-packaging.trx" <<'PYTHON'
+import sys
+import xml.etree.ElementTree as ET
+tests = ET.parse(sys.argv[1]).findall('.//{*}UnitTestResult')
+expected = {'NETCoreTargetingPackIsValid', 'NETCoreAppHostPackIsValid', 'NETCoreRuntimePackIsValid'}
+passed = {test.get('testName').split('.')[-1] for test in tests if test.get('outcome') == 'Passed'}
+if passed != expected:
+    sys.exit(f'Incomplete runtime package checks: {sorted(passed)}')
+print('Passed all three vendor product package checks')
+PYTHON
+
 packages=()
 for id in Microsoft.NETCore.App.Ref Microsoft.NETCore.App.Runtime.linux-x64 Microsoft.NETCore.App.Host.linux-x64; do
     packages+=("$shipping/$id.$version.nupkg")
