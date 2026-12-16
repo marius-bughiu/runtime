@@ -23,4 +23,6 @@ for rel in projects:
     for assets in matches:
         for target, libraries in assets['targets'].items():
             pkcs = [k for k in libraries if k.split('/')[0].lower() == 'system.security.cryptography.pkcs']
+            if project.name == 'Microsoft.DotNet.CoreSetup.Packaging.Tests.csproj' and pkcs != ['System.Security.Cryptography.Pkcs/8.0.2']:
+                sys.exit(f'Expected the serviced PKCS dependency in the packaging test graph for {target}, found {pkcs}')
             print(f'{rel}, {target}: {", ".join(pkcs) if pkcs else "no Pkcs package in resolved target"}', flush=True)
