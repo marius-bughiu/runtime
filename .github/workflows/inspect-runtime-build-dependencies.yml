@@ -6,6 +6,7 @@ on:
       - '.github/fork-release/record-pkcs.py'
       - '.github/workflows/inspect-runtime-build-dependencies.yml'
       - 'eng/Versions.props'
+      - 'global.json'
       - 'src/tasks/Crossgen2Tasks/**'
       - 'src/tasks/installer.tasks/**'
       - 'src/installer/tests/Microsoft.DotNet.CoreSetup.Packaging.Tests/**'
@@ -29,6 +30,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $folder -PathType Container)) { throw "Cannot identify active MSBuild bin path" }
           $deps = Get-Content (Join-Path $folder 'MSBuild.deps.json') -Raw | ConvertFrom-Json -AsHashtable
           $selected = @($deps.libraries.Keys | Where-Object { $_ -like 'System.Security.Cryptography.Pkcs/*' })
+          if ($selected.Count -ne 1 -or $selected[0] -ne 'System.Security.Cryptography.Pkcs/8.0.2') { throw "Unexpected bootstrap dependency: $selected" }
           foreach ($item in $selected) { Write-Output "Bootstrap MSBuild dependency $item" }
           $file = Get-Item (Join-Path $folder 'System.Security.Cryptography.Pkcs.dll')
           Write-Output "$($file.FullName) version $($file.VersionInfo.ProductVersion) SHA256 $((Get-FileHash $file).Hash)"
