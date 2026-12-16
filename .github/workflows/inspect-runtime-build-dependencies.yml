@@ -25,9 +25,8 @@ jobs:
       - name: Record PKCS supplied by the actual bootstrap MSBuild host
         shell: pwsh
         run: |
-          $root = (Get-Content 'artifacts/toolset/sdk.txt' -Raw).Trim()
-          $version = (& "$root/dotnet" --version).Trim()
-          $folder = Join-Path $root "sdk/$version"
+          $folder = (& ./dotnet.sh msbuild src/tasks/Crossgen2Tasks/Crossgen2Tasks.csproj -nologo -getProperty:MSBuildBinPath -p:TargetFramework=net8.0).Trim()
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $folder -PathType Container)) { throw "Cannot identify active MSBuild bin path" }
           $deps = Get-Content (Join-Path $folder 'MSBuild.deps.json') -Raw | ConvertFrom-Json -AsHashtable
           $selected = @($deps.libraries.Keys | Where-Object { $_ -like 'System.Security.Cryptography.Pkcs/*' })
           foreach ($item in $selected) { Write-Output "Bootstrap MSBuild dependency $item" }
