@@ -114,6 +114,7 @@ public static class MsQuicSmokeTest
         Copy-Item $asset $loaded -Force
         if ((Get-FileHash $asset).Hash -ne (Get-FileHash $loaded).Hash) { throw "Test host asset mismatch for $asset" }
     }
+    $env:FOREVER_TEST_SECURITY_SHA256 = (Get-FileHash $security).Hash
     $tests = Join-Path $root 'src/libraries/System.Net.Quic/tests/FunctionalTests/System.Net.Quic.Functional.Tests.csproj'
     $case = 'System.Net.Quic.Tests.QuicStreamTests.BasicTest'
     $configCase = 'System.Net.Quic.Tests.QuicStreamTests.LocalServerCertificateConfiguresQuic'

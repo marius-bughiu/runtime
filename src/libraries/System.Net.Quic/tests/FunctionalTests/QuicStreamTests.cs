@@ -23,6 +23,13 @@ namespace System.Net.Quic.Tests
         [Fact]
         public void LocalServerCertificateConfiguresQuic()
         {
+            var tls = typeof(System.Net.Security.SslStreamCertificateContext).Assembly;
+            string expectedHash = Environment.GetEnvironmentVariable("FOREVER_TEST_SECURITY_SHA256");
+            if (!string.IsNullOrEmpty(expectedHash))
+            {
+                string loadedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(tls.Location)));
+                Assert.True(expectedHash == loadedHash, $"Unexpected TLS assembly {tls.Location} ({loadedHash}); expected {expectedHash}");
+            }
             Type config = typeof(QuicConnection).Assembly.GetType("System.Net.Quic.MsQuicConfiguration", throwOnError: true);
             var create = config.GetMethod("Create", new[] { typeof(QuicServerConnectionOptions), typeof(string) });
             // Construct a local native configuration to surface any platform error before starting a connection.
